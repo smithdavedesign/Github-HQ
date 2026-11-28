@@ -3,7 +3,7 @@ import { mkdtempSync, appendFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fingerprint, normalizeEvent, redact, type SystemEvent } from '../../factory/system/events'
-import { WATCHED_JOBS, HTTP_PROBES, probeUp, probeMessage, PRODUCT_HEALTH, NEON_SHIP_MS, neonDue, decideAlerts, slackPostEvent, vercelEvents, launchdEvents, mediaQueueEvent, modelRouterEvent, MEDIA_STUCK_MS, openClawCronEvents, probesToShip, productHealthEvents, providerEvents, slackText, workflowEvents, REALERT_MS } from '../../factory/system/collector'
+import { WATCHED_JOBS, HTTP_PROBES, probeUp, probeMessage, PRODUCT_HEALTH, NEON_SHIP_MS, neonDue, decideAlerts, slackPostEvent, vercelEvents, launchdEvents, mediaQueueEvent, modelRouterEvent, MEDIA_STUCK_MS, openClawCronEvents, probesToShip, productHealthEvents, providerEvents, backupEvent, CONTENT_REPORT_STALE_MS, WATCHED_BACKUPS, slackText, workflowEvents, REALERT_MS } from '../../factory/system/collector'
 import { systemEventLines } from '../../factory/lib/report'
 
 const e = (fp: string, status: SystemEvent['status'], ts: string, message = 'm'): SystemEvent => {
@@ -100,6 +100,30 @@ describe('probes', () => {
     const companion = productHealthEvents('botchelor', admin, { companion_reports: { open: 2, oldest_at: '2026-11-04T18:00:00.000Z' } }, now)
     expect(companion[0]).toMatchObject({ event: 'companion-reports', status: 'fail', message: expect.stringContaining(`2 reported companion replies waiting for review at ${admin}/reports`), data: { open: 2, oldest_at: '2026-11-04T18:00:00.000Z' } })
     expect(productHealthEvents('botchelor', admin, { companion_reports: { open: 0, oldest_at: null } }, now)[0]).toMatchObject({ event: 'companion-reports', status: 'ok' })
+  })
+  it("botchelor's report form: an urgent report fails at once, an everyday one after 3 days, none is ok (audit OPS-2)", () => {
+    const admin = 'https://botchelor.com/admin'
+    const fresh = new Date(now.getTime() - 3_600_000).toISOString()
+    const urgent = productHealthEvents('botchelor', admin, { content_reports: { open: 3, urgent: 1, oldest_at: fresh } }, now)[0]!
+    expect(urgent).toMatchObject({ event: 'content-reports', status: 'fail', data: { open: 3, urgent: 1 } })
+    expect(urgent.message).toContain('1 urgent report (a minor, a real person or an intimate image) to answer within 48 hours at https://botchelor.com/admin/reports, and 2 more')
+    expect(productHealthEvents('botchelor', admin, { content_reports: { open: 2, urgent: 0, oldest_at: fresh } }, now)[0]).toMatchObject({ status: 'ok', message: expect.stringContaining('2 reports from the report form waiting') })
+    const old = new Date(now.getTime() - CONTENT_REPORT_STALE_MS).toISOString()
+    expect(productHealthEvents('botchelor', admin, { content_reports: { open: 1, urgent: 0, oldest_at: old } }, now)[0]).toMatchObject({ status: 'fail', message: expect.stringContaining('waiting 3+ days') })
+    expect(productHealthEvents('botchelor', admin, { content_reports: { open: 0, urgent: 0, oldest_at: null } }, now)[0]).toMatchObject({ status: 'ok', message: 'botchelor: no reports from the report form waiting' })
+  })
+  it('watches After Dark as well as the show', () => {
+    expect(HTTP_PROBES.find(p => p.component === 'after-dark')).toMatchObject({ url: 'https://ad.botchelor.com/api/health' })
+    expect(HTTP_PROBES.find(p => p.component === 'after-dark')?.wakesNeon).toBeUndefined()
+  })
+  it("the nightly dump's age: fails past 26 hours or with no dump, and a .partial never counts (audit OPS-3)", () => {
+    expect(WATCHED_BACKUPS).toEqual([{ scope: 'botchelor', maxAgeHours: 26 }])
+    const h = (n: number) => now.getTime() - n * 3_600_000
+    const ok = backupEvent('botchelor', 26, [{ name: 'botchelor-2026-11-27.dump', mtimeMs: h(30) }, { name: 'botchelor-2026-11-28.dump', mtimeMs: h(5) }], now)
+    expect(ok).toMatchObject({ system: 'ai-stack', component: 'db-backup', event: 'botchelor-fresh', status: 'ok', message: 'newest botchelor dump is 5 h old (botchelor-2026-11-28.dump)' })
+    const stale = backupEvent('botchelor', 26, [{ name: 'botchelor-2026-11-24.dump', mtimeMs: h(80) }, { name: 'botchelor-2026-11-25.dump.partial', mtimeMs: h(55) }, { name: 'last-error.log', mtimeMs: h(1) }], now)
+    expect(stale).toMatchObject({ status: 'fail', data: { hours: 80, newest: 'botchelor-2026-11-24.dump' } })
+    expect(backupEvent('botchelor', 26, [], now)).toMatchObject({ status: 'fail', message: 'no botchelor database dump in ~/backups/botchelor' })
   })
   it('watches Ollama by its port, not a launchd job, and RepoHQ by its health endpoint', () => {
     // Ollama.app owns :11434, so com.ollama.ollama idles while Ollama is up (false alarms until 2026-10-19).

@@ -63,6 +63,8 @@ export const HTTP_PROBES: Array<{ system: string; component: string; url: string
   { system: 'idea-factory', component: 'signal', url: 'https://idea-factory.1426davejobs.workers.dev/api/health' },
   // Live products: 503 when the app can't reach its database (botchelor docs/launch-readiness.md).
   { system: 'vercel', component: 'botchelor', url: 'https://botchelor.com/api/health' },
+  // After Dark is its own app (botchelor's .do/app.yaml): until 2026-11-28 only UptimeRobot watched it (audit OPS-2).
+  { system: 'vercel', component: 'after-dark', url: 'https://ad.botchelor.com/api/health' },
 ]
 
 /**
@@ -185,10 +187,18 @@ export function vercelEvents(deployments: Array<{ name: string; state?: string; 
   })
 }
 
+/** An everyday report-form report waiting this long fails (an urgent one fails at once). */
+export const CONTENT_REPORT_STALE_MS = 3 * 24 * 3_600_000
+
 export interface ProductHealth {
   reports?: { episodes?: number; reports?: number; oldest_at?: string | null }
   /** botchelor's companion replies people reported, waiting on /admin/reports (its docs/companions.md). */
   companion_reports?: { open?: number; oldest_at?: string | null }
+  /**
+   * botchelor's report form (/report: takedowns, minors, real people, intimate images), waiting on /admin/reports.
+   * `urgent` are the ones its terms promise an answer to within 48 hours (its lib/content-reports-shared.ts).
+   */
+  content_reports?: { open?: number; urgent?: number; oldest_at?: string | null }
   stuck_generating?: number
   paid_dates?: { today?: number; cap?: number }
   errors?: { last_hour?: number; latest?: { kind?: string; route?: string; message?: string } | null }
@@ -196,7 +206,7 @@ export interface ProductHealth {
 
 /**
  * A product's health detail → one event per thing the owner may have to act on, each ok when there's nothing:
- * reports waiting for review (episodes, and companion replies), dates stuck generating, and the paid-model daily cap
+ * reports waiting for review (episodes, companion replies, the report form's), dates stuck generating, and the paid-model daily cap
  * being reached (dates then run on the free model until 00:00 UTC, which is either a good day or abuse).
  */
 export function productHealthEvents(project: string, adminUrl: string, h: ProductHealth, now = new Date()): SystemEvent[] {
@@ -212,6 +222,20 @@ export function productHealthEvents(project: string, adminUrl: string, h: Produc
     out.push(ev('vercel', project, 'companion-reports', n === 0,
       n === 0 ? `${project}: no companion replies reported` : `${project}: ${n} reported companion ${n === 1 ? 'reply' : 'replies'} waiting for review at ${adminUrl}/reports`,
       n ? { open: n, oldest_at: h.companion_reports.oldest_at ?? null } : undefined, now))
+  }
+  if (h.content_reports) {
+    // 2026-11-28 audit, OPS-2: the report form's reports had no alert but email, and email has a daily cap. An urgent
+    // one fails at once; an everyday one fails once it has waited 3 days (the terms' answer time for the rest).
+    const open = h.content_reports.open ?? 0
+    const urgent = h.content_reports.urgent ?? 0
+    const oldest = h.content_reports.oldest_at ?? null
+    const stale = open > 0 && oldest !== null && now.getTime() - new Date(oldest).getTime() >= CONTENT_REPORT_STALE_MS
+    const ok = urgent === 0 && !stale
+    out.push(ev('vercel', project, 'content-reports', ok,
+      urgent > 0 ? `${project}: ${urgent} urgent report${urgent === 1 ? '' : 's'} (a minor, a real person or an intimate image) to answer within 48 hours at ${adminUrl}/reports${open > urgent ? `, and ${open - urgent} more` : ''}`
+        : stale ? `${project}: ${open} report${open === 1 ? '' : 's'} from the report form waiting 3+ days at ${adminUrl}/reports`
+          : open > 0 ? `${project}: ${open} report${open === 1 ? '' : 's'} from the report form waiting at ${adminUrl}/reports` : `${project}: no reports from the report form waiting`,
+      open ? { open, urgent, oldest_at: oldest } : undefined, now))
   }
   if (typeof h.stuck_generating === 'number') {
     const n = h.stuck_generating
@@ -384,12 +408,36 @@ export async function probeAll(now: Date, state: CollectorState, neon: boolean):
   return out
 }
 
+/**
+ * Nightly database dumps (ai-stack bin/db-backup, launchd 03:40): the only copy of a product's data outside its host.
+ * 2026-11-28 audit, OPS-3: 3 of 4 nights went missing (a killed run, two that never started) and nothing said so, because
+ * the script reports only a run that fails. This looks at the result: the newest dump's age.
+ */
+export const WATCHED_BACKUPS: Array<{ scope: string; maxAgeHours: number }> = [{ scope: 'botchelor', maxAgeHours: 26 }]
+
+/** A backup folder's files (name and modified time) → one event: ok while the newest finished dump is young enough. */
+export function backupEvent(scope: string, maxAgeHours: number, files: Array<{ name: string; mtimeMs: number }>, now = new Date()): SystemEvent {
+  const dumps = files.filter(f => f.name.startsWith(`${scope}-`) && f.name.endsWith('.dump'))
+  const newest = dumps.reduce<{ name: string; mtimeMs: number } | null>((a, f) => (!a || f.mtimeMs > a.mtimeMs ? f : a), null)
+  if (!newest) return ev('ai-stack', 'db-backup', `${scope}-fresh`, false, `no ${scope} database dump in ~/backups/${scope}`, undefined, now)
+  const hours = Math.floor((now.getTime() - newest.mtimeMs) / 3_600_000)
+  const ok = hours < maxAgeHours
+  return ev('ai-stack', 'db-backup', `${scope}-fresh`, ok,
+    ok ? `newest ${scope} dump is ${hours} h old (${newest.name})` : `newest ${scope} dump is ${hours} h old (${newest.name}): the nightly backup hasn't finished since; see ~/.local/state/db-backup.log`,
+    ok ? undefined : { hours, newest: newest.name }, now)
+}
+
 /** ai-stack state files: the media-gen queue and the OpenClaw model router (only on a Mac that has them). */
 function localStateEvents(now: Date, home = process.env.HOME ?? ''): SystemEvent[] {
   const out: SystemEvent[] = []
   const inbox = path.join(home, '.local', 'state', 'media-gen-inbox')
   if (existsSync(inbox)) {
     try { out.push(mediaQueueEvent(readdirSync(inbox).filter(f => f.endsWith('.json')).map(f => statSync(path.join(inbox, f)).mtimeMs), now)) } catch { /* skip */ }
+  }
+  for (const b of WATCHED_BACKUPS) {
+    const dir = path.join(home, 'backups', b.scope)
+    if (!existsSync(dir)) continue // not the Mac that takes the backups
+    try { out.push(backupEvent(b.scope, b.maxAgeHours, readdirSync(dir).map(name => ({ name, mtimeMs: statSync(path.join(dir, name)).mtimeMs })), now)) } catch { /* skip */ }
   }
   const router = path.join(home, '.local', 'state', 'model-router.json')
   if (existsSync(router)) {
