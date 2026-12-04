@@ -52,7 +52,7 @@ Anything that runs on a schedule or in the background logs to the shared system 
 - Callers that build stub objects must satisfy that interface.
 
 ### Cron jobs
-- GitHub Actions (`.github/workflows/cron-*.yml`) are the canonical trigger. GitHub disables scheduled workflows after 60 days without a commit; the stale-data banner (`src/lib/health/freshness.ts`) and the morning report's System health block flag it. Re-enable with `gh workflow enable`.
+- launchd on the owner's Mac is the canonical trigger: commit 57d2725 took the schedules out of `.github/workflows/cron-*.yml` to save Actions minutes, so those workflows are manual (`workflow_dispatch`) only. When the Mac is off, nothing syncs; the stale-data banner (`src/lib/health/freshness.ts`) and the morning report's System health block flag it.
 - Vercel cron (`vercel.json`) is fallback only. Do not add duplicate schedules for the same route.
 - All cron routes are guarded by `verifyCronSecret()`.
 

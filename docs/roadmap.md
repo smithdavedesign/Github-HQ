@@ -371,7 +371,7 @@ Features required to open RepoHQ to other users. Tracked separately because they
 
 ## Infrastructure
 
-**GitHub Actions (canonical trigger — `.github/workflows/cron-*.yml`):**
+**launchd on the owner's Mac (canonical trigger since commit 57d2725; the `.github/workflows/cron-*.yml` files are manual `workflow_dispatch` runs only):**
 
 | Workflow | Schedule | Endpoint |
 |----------|---------|---------|
@@ -381,7 +381,7 @@ Features required to open RepoHQ to other users. Tracked separately because they
 | cron-ai-summary | 05:00 Sunday | `/api/cron/ai-summary` (enqueue per-repo jobs then process loop) |
 | cron-digest | 06:00 Monday | `/api/cron/digest` |
 
-GitHub disables these after 60 days without a commit (it happened Aug 14 – Oct 6, 2026). The app shows a stale-data banner and the morning report flags disabled workflows; re-enable with `gh workflow enable <file> --repo smithdavedesign/Github-HQ`.
+When the Mac is off these don't run; the app shows a stale-data banner. (Before the move, GitHub disabled the scheduled workflows after 60 days without a commit, Aug 14 – Oct 6, 2026.)
 
 **Vercel cron:** none. `gstack-self` (daily /health + /qa-only self-scan via Nexus) was removed in the 2026-10 audit: it had targeted a deleted repo and failed every day since June; the factory covers RepoHQ itself.
 
