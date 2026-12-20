@@ -62,6 +62,7 @@ describe('uiSlop', () => {
   it('leaves copy alone outside UI files and in comments', () => {
     expect(uiSlop(diff('lib/copy.ts', ['const s = "supercharge your workflow"']))).toBeNull()
     expect(uiSlop(diff('app/page.tsx', ['// never write "supercharge your workflow"']))).toBeNull()
+    expect(uiSlop(diff('app/page.tsx', ['{/* never write "supercharge your workflow" */}']))).toBeNull()
   })
   it('rejects repeated stock gradients but not one', () => {
     const g = '<div className="bg-gradient-to-r from-purple-500 to-blue-500">'

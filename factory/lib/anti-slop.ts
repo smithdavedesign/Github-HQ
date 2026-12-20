@@ -19,7 +19,7 @@ const reject = (reason: string): Verdict => ({ ok: false, reason })
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|mts|cts|vue|svelte)$/
 const UI_FILE = /\.(?:[jt]sx|vue|svelte|html|astro|mdx)$/
 const TEST_FILE = /(^|\/)(__tests__|tests?|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$/
-const COMMENT_ONLY = /^\s*(\/\/|\/?\*|#)/
+const COMMENT_ONLY = /^\s*(\/\/|\/?\*|#|<!--|\{\s*\/\*)/
 
 const quote = (line: string) => `"${line.trim().slice(0, 80)}"`
 
