@@ -49,5 +49,9 @@
     ],
     "_why": "The owner's call (2026-10-12): the factory merges its own PRs once every check is green and nothing objected (smoke test, adversarial reviewer, a hold label, a review asking for changes), and reverts a merge whose commit turns the base branch red. He reviews it in the morning email. PRs touching protectedPaths (the factory's own code, CI workflows, the model router) stay with him. factory/lib/automerge.ts.",
     "_highStakes": "Review by stakes (the owner, 2026-12-20, AI factory upgrade spec): a factory PR touching any of these paths (schema and migrations, sign-in and middleware, payments, env files, secrets) waits for the owner even when every check is green. Case-insensitive regexes over each changed path; the default is DEFAULT_HIGH_STAKES in lib/config.ts."
-  }
+  },
+  "capabilities": {
+    "red-ci": "pr"
+  },
+  "_capabilities": "Promotion ladder overrides (defaults in lib/config.ts DEFAULT_CAPABILITIES). red-ci: pr is the owner's call on 2026-12-20 (AI factory upgrade spec, parked items: incidents start a fix PR). A workflow that's red on a base branch, including Botchelor's scheduled smoke-live when the live site breaks, now gets a proposed fix PR instead of a report; the oracle (that workflow passes on the PR), review by stakes and auto-revert still guard it. Set it back to report to go back to investigations only."
 }

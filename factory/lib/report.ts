@@ -7,6 +7,8 @@ import type { ModelTier } from '../../src/lib/agents/model-router'
 import { systemHealthLines, type SystemHealth } from './system-health'
 import type { Capability, CapabilityStage } from './config'
 import { ladderStatus } from './ladder'
+import { erosionLines } from './erosion'
+import { evalCandidateLines, evalCandidates } from './eval-candidates'
 import type { AttemptEntry, AutomergeEntry, CiOracleEntry, LedgerEntry, PostmergeEntry, ResolutionEntry, ReviewEntry, ScanEntry, SignalsEntry, SmokeEntry } from './ledger'
 import { NOTHING_WORKABLE, STALE_PR_DAYS, rankOpportunities, type Opportunity } from './sensors'
 import { buildName, ideaLines, type IdeaState } from '../context/ideas'
@@ -59,6 +61,8 @@ export interface ReportInput {
   systemEvents?: SystemEventsSummary | null
   /** The factory's autonomy settings (config `autonomy`): whether it merges its own PRs and reverts what breaks. */
   autonomy?: { merge: boolean; revert: boolean; protectedPaths: string[] }
+  /** File names in factory/judge-fixtures/ (eval candidates already covered are left out). */
+  judgeFixtures?: string[]
 }
 
 export type RoleId = 'overnight' | 'today' | 'ideas' | 'growth' | 'inbox' | 'next' | 'pm' | 'architect' | 'builder' | 'qa' | 'reviewer' | 'security' | 'ops' | 'retro' | 'ladder'
@@ -288,6 +292,8 @@ export function buildMorningReport(input: ReportInput): MorningReport {
         : input.copilot.quota?.percentRemaining === 0 ? `paused until ${input.copilot.quota.resetDate ?? 'the monthly reset'} (premium requests used up)`
         : `${input.copilot.model}, ${input.copilot.tasksToday}/${input.copilot.maxTasksPerDay} tasks today`}.`,
       `${plural(escalations, 'failed attempt')} in the last 24h (each one escalated to the next tier or was recorded as a dead end).`,
+      // Erosion scorecard (factory/lib/erosion.ts): weekly, per repo, with the refactor to ask for when it keeps getting worse.
+      ...erosionLines(entries, input.repos),
     ],
   })
 
@@ -318,6 +324,8 @@ export function buildMorningReport(input: ReportInput): MorningReport {
       ...scans.filter(s => s.envFailures?.length).map(s => `${short(s.repo)}: the ${s.envFailures!.join(' and ')} check${s.envFailures!.length > 1 ? 's need' : ' needs'} secrets or network the factory doesn't have — not a code task; run it in CI with keys.`),
       ...rejectionLines(rejections),
       ...smokeLines(entries.filter((e): e is SmokeEntry => e.type === 'smoke' && since(e.at, now, DAY))),
+      // Changes the judge passed that turned out wrong, each with the command that makes it a judge test case.
+      ...evalCandidateLines(evalCandidates(entries, input.judgeFixtures ?? [], now)),
     ],
   })
 

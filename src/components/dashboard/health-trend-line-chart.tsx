@@ -63,10 +63,12 @@ export function HealthTrendLineChart({ data, hasLiveFallback = false }: Props) {
                 axisLine={false}
               />
               <Tooltip
+                // any: Recharts types these as broad ValueType/NameType unions; the bodies narrow them themselves.
                 formatter={(value: any, name: any) => [
                   typeof value === 'number' ? value.toFixed(1) : '—',
                   name === 'avgHealth' ? 'Health' : name === 'avgSecurity' ? 'Security' : 'Activity',
                 ]}
+                // any: same Recharts label union, narrowed in the body.
                 labelFormatter={(label: any) => typeof label === 'string' ? formatDate(label) : String(label)}
                 contentStyle={{ fontSize: 12 }}
               />
