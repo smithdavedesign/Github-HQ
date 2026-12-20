@@ -89,6 +89,7 @@ describe('code_erosion migration', () => {
     expect(stmts[0]).toMatch(/^CREATE TABLE IF NOT EXISTS "code_erosion"/)
     expect(stmts[1]).toMatch(/^DO \$\$[\s\S]*IF NOT EXISTS[\s\S]*END \$\$;$/)
     expect(stmts[2]).toMatch(/^CREATE UNIQUE INDEX IF NOT EXISTS "code_erosion_repo_date_idx"/)
-    expect(stmts.join('\n')).not.toMatch(/\b(?:DROP|TRUNCATE|DELETE|ALTER COLUMN)\b/i)
+    // ON DELETE cascade on the foreign key is fine; a statement that drops or deletes is not.
+    expect(stmts.join('\n')).not.toMatch(/\b(?:DROP|TRUNCATE|ALTER COLUMN)\b|^\s*DELETE\b/im)
   })
 })
