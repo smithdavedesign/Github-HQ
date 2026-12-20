@@ -8,6 +8,7 @@ import type { RepoSignals } from '../../src/lib/portfolio/next-actions'
 import type { FactoryActivity } from '../../src/lib/health/freshness'
 import type { FactoryConfig } from './config'
 import type { AttemptEntry } from './ledger'
+import type { ErosionEntry } from './erosion'
 import type { RequestHealth } from './system-health'
 import type { SyncRun } from '../../src/lib/health/sync-health'
 import { PIPELINES, type TaskKind } from './tasks'
@@ -185,6 +186,38 @@ export async function recordAttempt(cfg: FactoryConfig, a: AttemptEntry, objecti
     const repoId = await repoIdFor(d, cfg.repohq.userId!, a.repo)
     await d.insert(schema.portfolioEvents).values(attemptEventValues(a, cfg.repohq.userId!, repoId, objective)).onConflictDoNothing()
     await d.insert(schema.agentJobs).values(agentJobValues(a, cfg.repohq.userId!, repoId)).onConflictDoNothing()
+  })
+}
+
+/** The `code_erosion` row for one weekly scorecard (factory/lib/erosion.ts); one per repo per UTC day. */
+export function erosionRowValues(e: ErosionEntry, repoId: number): typeof schema.codeErosion.$inferInsert {
+  const m = e.metrics
+  return {
+    repoId, recordedDate: e.at.slice(0, 10), recordedAt: new Date(e.at), score: e.score,
+    longFunctions: m.longFunctions, duplicateBlocks: m.duplicateBlocks, largeFiles: m.largeFiles,
+    files: m.files, lines: m.lines, added7d: m.added7d, deleted7d: m.deleted7d,
+    details: { largest: m.largest, longest: m.longest, duplicateExample: m.duplicateExample },
+  }
+}
+
+/**
+ * Mirror a repo's recent scorecards into `code_erosion` for its RepoHQ page. Sends the last few, not just the
+ * newest, so weeks recorded before the table existed (or while the database was down) fill in on the next run.
+ * Never throws: the ledger stays the source of truth.
+ */
+export async function mirrorErosion(cfg: FactoryConfig, repo: string, history: ErosionEntry[]): Promise<void> {
+  const d = db(cfg)
+  if (!d || !history.length) return
+  await safely('mirrorErosion', async () => {
+    const repoId = await repoIdFor(d, cfg.repohq.userId!, repo)
+    if (repoId == null) return
+    for (const e of history) {
+      const row = erosionRowValues(e, repoId)
+      await d.insert(schema.codeErosion).values(row).onConflictDoUpdate({
+        target: [schema.codeErosion.repoId, schema.codeErosion.recordedDate],
+        set: { recordedAt: row.recordedAt, score: row.score, longFunctions: row.longFunctions, duplicateBlocks: row.duplicateBlocks, largeFiles: row.largeFiles, files: row.files, lines: row.lines, added7d: row.added7d, deleted7d: row.deleted7d, details: row.details },
+      })
+    }
   })
 }
 

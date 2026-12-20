@@ -22,6 +22,9 @@ import { ExternalLink, GitFork, Star, AlertTriangle, Lock, Globe, CheckCircle, X
 // ExternalLink used in header homepage link
 import { formatDistanceToNow, errorSummary } from '@/lib/utils'
 import { CommitActivityChart } from '@/components/repos/commit-activity-chart'
+import { CodeHealthCard } from '@/components/repos/code-health-card'
+import { loadErosionRows } from '@/lib/health/erosion-history'
+import { erosionTrend } from '@/lib/health/erosion-trend'
 import { TagEditor } from '@/components/repos/tag-editor'
 import { RevenueEditor } from '@/components/repos/revenue-editor'
 import { CostItemsEditor } from '@/components/repos/cost-items-editor'
@@ -68,6 +71,8 @@ export default async function RepoDetailPage({ params }: Props) {
     getSkillRunHistory(repoId),
   ])
   if (!repo) notFound()
+  // The factory's weekly code-health scorecards (code_erosion), loaded once the repo is known to be the owner's.
+  const codeHealth = erosionTrend(await loadErosionRows(repo.id))
 
   // Agent HQ (Phase 81): the factory takes requests from its owner, for allowlisted repos only.
   const session = await auth()
@@ -239,6 +244,8 @@ export default async function RepoDetailPage({ params }: Props) {
           {weeklyCommitData && weeklyCommitData.length > 0 && (
             <CommitActivityChart data={weeklyCommitData} />
           )}
+
+          {codeHealth && <CodeHealthCard trend={codeHealth} />}
 
           {/* Lifecycle + Purpose + Effort + Focus + Tags */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
