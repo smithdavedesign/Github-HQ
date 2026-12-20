@@ -49,8 +49,8 @@ describe('chattyComments', () => {
     expect(chattyComments(diff('src/a.ts', ['// Initialize the counter', 'let n = 0']))).toBeNull()
     expect(chattyComments(diff('src/a.ts', ['// Stripe retries webhooks, so this must be idempotent', '// Cap at 50: the API 400s above it', '// Kept for old clients until v3']))).toBeNull()
   })
-  it('counts banner comments', () => {
-    expect(chattyComments(diff('src/a.ts', ['// ========== Helpers ==========', '// ----------', '// ==========']))).not.toBeNull()
+  it("leaves section banners alone (some repos' house style)", () => {
+    expect(chattyComments(diff('src/a.ts', ['// ========== Helpers ==========', '// ---------- links ----', '// ==========']))).toBeNull()
   })
 })
 

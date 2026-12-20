@@ -29,7 +29,7 @@ From OpenClaw's review of the same talk, the four pieces the first round didn't 
   `factory/lib/verify.ts`). It runs after the integrity rules and before the adversarial reviewer, on the lines a change
   adds (lines it only moved don't count), and rejects:
   - `any` in source without a reason next to it (`// any: <why>`); suppression comments were already rejected;
-  - three or more comments that restate the code, or banner comments;
+  - three or more comments that restate the code (section banners are left alone: Botchelor uses them as house style);
   - stock marketing copy in UI files ("supercharge your…", "unlock the power of…", lorem ipsum);
   - two or more stock purple-blue gradients, or three identical rounded-shadow-gray-border cards;
   - in a repo with its own design tokens (a Tailwind `@theme` block, colour custom properties or a tokens file),

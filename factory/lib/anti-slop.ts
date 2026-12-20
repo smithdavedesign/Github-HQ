@@ -86,17 +86,18 @@ const CHATTY = new RegExp(String.raw`^\s*(?:\/\/|\/?\*|#)\s*(?:` + [
   '(?:render|return) (?:the )?(?:ui|jsx|component|markup)',
   'handle (?:the )?(?:click|change|submit|error)s?$',
 ].join('|') + String.raw`)\b`, 'i')
-/** Banner and separator comments, such as a line of ===== or ----- around a section name. */
-const BANNER = /^\s*(?:\/\/|\/\*|#)\s*[=\-*#~]{5,}/
 
 export const MAX_CHATTY_COMMENTS = 3
 
-/** A change that adds MAX_CHATTY_COMMENTS or more comments that only restate the code. */
+/**
+ * A change that adds MAX_CHATTY_COMMENTS or more comments that only restate the code. Section banners are left
+ * alone: some repos (Botchelor) use them as house style, and the judge follows the repo's patterns.
+ */
 export function chattyComments(diff: DiffInfo): Rejection {
   const hits: { file: string; line: string }[] = []
   for (const file of Object.keys(diff.addedLinesByFile ?? {})) {
     if (!CODE_FILE.test(file)) continue
-    for (const line of newLines(diff, file)) if (CHATTY.test(line) || BANNER.test(line)) hits.push({ file, line })
+    for (const line of newLines(diff, file)) if (CHATTY.test(line)) hits.push({ file, line })
   }
   if (hits.length < MAX_CHATTY_COMMENTS) return null
   return reject(`adds ${hits.length} comments that restate the code (e.g. ${hits[0].file}: ${quote(hits[0].line)}); comments should say why, or be deleted`)
