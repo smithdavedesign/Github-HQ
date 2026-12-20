@@ -53,6 +53,7 @@ import { RESULT_PREFIX, Tracer, finishRun, formatProtocolLine, startRun, type Ru
 import { isAllowlisted, isOpenRequestStatus } from '../src/lib/agents/factory-request-utils'
 import { judge, type DiffInfo, type Verdict } from './lib/verify'
 import { hasDesignTokens } from './lib/anti-slop'
+import { erosionDue, measureErosion, isSource, score as erosionScore } from './lib/erosion'
 import { NEEDS_REVIEW_LABEL, adversaryAction, adversarySection, runAdversary, type AdversaryResult } from './lib/adversary'
 import { trimCheck, type JudgeInputRecord } from './lib/judge-fixture'
 import { auditFixTargets, isArboristCrash, lockfileOnlyRetryArgs, onlyForceFixes } from './lib/npm-audit'
@@ -409,6 +410,21 @@ async function reconcile(cfg: FactoryConfig, dryRun = false) {
   await watchMerged(cfg, deps)
 }
 
+/** Measure and record a repo's erosion scorecard. Never fails the cycle: a scorecard is a report, not a gate. */
+async function recordErosion(cfg: FactoryConfig, repo: string, dir: string): Promise<void> {
+  try {
+    const files = (await listFiles(dir)).filter(isSource).flatMap(f => {
+      try { const p = path.join(dir, f); return statSync(p).size < 300_000 ? [{ path: f, text: readFileSync(p, 'utf8') }] : [] } catch { return [] }
+    })
+    const log7 = await run('git', ['-C', dir, 'log', '--since=7.days', '--numstat', '--format='], { timeoutMs: 60_000, maxOutput: 5_000_000 })
+    const metrics = measureErosion(files, log7.code === 0 ? log7.output : '')
+    appendEntry(cfg.home, { type: 'erosion', repo, at: new Date().toISOString(), metrics, score: erosionScore(metrics) })
+    log(`${repo}: erosion scorecard ${erosionScore(metrics)} (${metrics.longFunctions} long functions, ${metrics.duplicateBlocks} duplicated blocks, ${metrics.largeFiles} large files)`)
+  } catch (err) {
+    log(`${repo}: erosion scorecard skipped: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 /** Returns the number of PRs opened (0 or 1). */
 async function improveRepo(cfg: FactoryConfig, repo: string, args: Args, aliases: string[], signals: SignalsEntry | null, ownerReq: OwnerRequest | null = null, requestOnly = false): Promise<number> {
   const dir = path.join(cfg.home, 'work', runId, repo.replace('/', '__'))
@@ -421,6 +437,8 @@ async function improveRepo(cfg: FactoryConfig, repo: string, args: Args, aliases
     if (integration) log(`${repo}: targeting ${cfg.integrationBranch} (repo's integration branch)`)
     // Static reads of the fresh clone are fine on the host; nothing from the repo has run yet.
     const basics = readRepoBasics(dir)
+    // Erosion scorecard (factory/lib/erosion.ts): once a week per repo, from the same static read.
+    if (!requestOnly && erosionDue(readLedger(cfg.home), repo, new Date())) await recordErosion(cfg, repo, dir)
     if (sandboxImages) {
       sandbox = await Sandbox.open({
         cfg: cfg.sandbox, litellmUrl: cfg.litellm.url, litellmKey: cfg.litellm.key, scope: cfg.home, images: sandboxImages,
@@ -917,7 +935,7 @@ async function attempt(
     await pushBranch(dir, branch)
     entry.prUrl = await createDraftPr(dir, {
       base, head: branch, title: prTitle(task),
-      body: prBody({ task, tier, model, harness: h.harness, verdict: verdict.reason, baseline, after, diff, durationMs: h.durationMs, costUsd: h.costUsd, exploring }) + adversarySection(adversary).join('\n'),
+      body: prBody({ task, tier, model, harness: h.harness, verdict: verdict.reason, baseline, after, diff, durationMs: h.durationMs, costUsd: h.costUsd, exploring, session: { attemptId, runId } }) + adversarySection(adversary).join('\n'),
     })
     log(`${repo}: draft PR ${entry.prUrl}`)
     tracer.step('pr', 'ok', entry.prUrl, { branch, base }, { jobId: attemptId })

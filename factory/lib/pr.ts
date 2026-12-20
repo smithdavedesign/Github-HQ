@@ -18,6 +18,11 @@ export function prTitle(task: FactoryTask): string {
 
 const mark = (r: CheckResult | undefined) => (r ? (r.ok ? '✅' : '❌') : '—')
 
+/** Where the session that wrote a PR lives: its ledger attempt and its run's logs on the factory Mac. */
+export function sessionLine(s: { attemptId: string; runId: string }): string {
+  return `- Session: attempt \`${s.attemptId}\` in run \`${s.runId}\`. The agent's transcript, patch and judge inputs are in the factory home's \`logs/${s.runId}/\` folder on the Mac; \`npm run factory:judge-fixture -- ${s.attemptId} --expect=reject --source="…"\` turns it into a judge test case if it turns out wrong.`
+}
+
 export function prBody(input: {
   task: FactoryTask
   tier: ModelTier
@@ -30,6 +35,8 @@ export function prBody(input: {
   durationMs: number
   costUsd: number
   exploring: boolean
+  /** The factory session that wrote it: its attempt in the ledger and its run's log folder (transcript, judge inputs). */
+  session?: { attemptId: string; runId: string }
 }): string {
   const { task, baseline, after } = input
   const names = [...new Set([...baseline, ...after].map(r => r.name))]
@@ -58,6 +65,7 @@ export function prBody(input: {
     '## Provenance',
     `- Tier **${input.tier}**${input.exploring ? ' (exploration run)' : ''} · ${input.harness} · \`${input.model}\``,
     `- ${Math.round(input.durationMs / 1000)}s · $${input.costUsd.toFixed(2)}`,
+    ...(input.session ? [sessionLine(input.session)] : []),
     '',
     '_Draft opened by the RepoHQ autonomous factory (docs/autonomous-factory.md). Merging is always a human decision; merge or close to teach the router._',
     '_After it merges, the factory scores its value from the outcome on main. To override, add a `value:0`–`value:5` label._',

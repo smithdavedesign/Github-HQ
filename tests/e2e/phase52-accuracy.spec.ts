@@ -154,6 +154,7 @@ test.describe('Accuracy stats DB computation (Phase 52)', () => {
     `
 
      
+    // any: rows come back loosely typed from the SQL driver; metadata is narrowed in the callback.
     const successes = events.filter((e: any) => ((e.metadata as { actualDelta?: number })?.actualDelta ?? 0) > 0).length
 
     expect(successes).toBe(2)
@@ -179,8 +180,10 @@ test.describe('Accuracy stats DB computation (Phase 52)', () => {
     `
 
      
+    // any: rows come back loosely typed from the SQL driver; metadata is narrowed in the callback.
     const lowConf = events.filter((e: any) => (e.metadata as { deltaConfidence?: string })?.deltaConfidence === 'low').length
      
+    // any: rows come back loosely typed from the SQL driver; metadata is narrowed in the callback.
     const highConf = events.filter((e: any) => (e.metadata as { deltaConfidence?: string })?.deltaConfidence === 'high').length
 
     expect(lowConf).toBe(1)

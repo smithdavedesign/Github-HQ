@@ -5,6 +5,7 @@ import type { JobRecord } from '../../src/lib/agents/factory-kpis'
 import type { AlertCounts, BotPrs, FailingRun } from './sensors'
 import type { SmokeEntry } from './smoke'
 import type { TierAdviceEntry } from './tier-advisor'
+import type { ErosionEntry } from './erosion'
 
 /**
  * Append-only JSONL ledger at <FACTORY_HOME>/ledger.jsonl — the factory's
@@ -207,8 +208,8 @@ export interface PostmergeEntry {
   revertSha?: string | null
 }
 
-export type { SmokeEntry, TierAdviceEntry }
-export type LedgerEntry = AttemptEntry | ResolutionEntry | ScanEntry | ScoutEntry | ApprovalEntry | ReviewEntry | SignalsEntry | CiOracleEntry | OwnerResultEntry | ValueEntry | SmokeEntry | TierAdviceEntry | AutomergeEntry | PostmergeEntry
+export type { SmokeEntry, TierAdviceEntry, ErosionEntry }
+export type LedgerEntry = AttemptEntry | ResolutionEntry | ScanEntry | ScoutEntry | ApprovalEntry | ReviewEntry | SignalsEntry | CiOracleEntry | OwnerResultEntry | ValueEntry | SmokeEntry | TierAdviceEntry | AutomergeEntry | PostmergeEntry | ErosionEntry
 
 export function ledgerPath(home: string): string {
   return path.join(home, 'ledger.jsonl')

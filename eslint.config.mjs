@@ -1,5 +1,6 @@
 import { defineConfig, globalIgnores } from 'eslint/config'
 import nextVitals from 'eslint-config-next/core-web-vitals'
+import antiSlop from './eslint-rules/anti-slop.mjs'
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -20,6 +21,19 @@ const eslintConfig = defineConfig([
       // TanStack Table's useReactTable() is a genuine React hook — the rule doesn't recognize
       // third-party hook libraries and produces a false positive here.
       'react-hooks/incompatible-library': 'off',
+    },
+  },
+  {
+    // RepoHQ's own anti-slop rules (eslint-rules/anti-slop.mjs, docs/anti-slop.md): the same bar the factory
+    // judge sets for factory changes. Judge fixtures are recorded model output, kept as they were.
+    files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
+    ignores: ['factory/judge-fixtures/**'],
+    plugins: { 'anti-slop': antiSlop },
+    rules: {
+      'anti-slop/no-ts-suppression': 'error',
+      'anti-slop/no-unexplained-any': 'error',
+      'anti-slop/no-narrating-comment': 'error',
+      'anti-slop/no-stock-copy': 'error',
     },
   },
 ])

@@ -151,14 +151,13 @@ async function handle(request: Request) {
   }
 
   // Batch processing with optional limit/offset (keeps behavior compatible but allows chunking)
-  const findOpts: any = {
+  // A missing or zero limit/offset means none (same as before: only truthy values were set).
+  const allUsers = await db.query.users.findMany({
     where: isNotNull(users.githubToken),
     columns: { id: true },
-  }
-  if (limit) findOpts.limit = limit
-  if (offset) findOpts.offset = offset
-
-  const allUsers = await db.query.users.findMany(findOpts)
+    limit: limit || undefined,
+    offset: offset || undefined,
+  })
 
   let processed = 0
   for (const user of allUsers) {

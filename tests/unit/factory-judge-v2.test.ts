@@ -214,9 +214,14 @@ describe('judge fixtures', () => {
 
 describe('capabilities (promotion ladder)', () => {
   it('defaults: proven task kinds open PRs, new capabilities start at report', () => {
+    expect(DEFAULT_CAPABILITIES['fix-types']).toBe('pr')
+    expect(DEFAULT_CAPABILITIES['red-ci']).toBe('report')
+    expect(DEFAULT_CAPABILITIES['security-alerts']).toBe('report')
+  })
+  it("factory.config.json promotes red-ci to pr (the owner's call, 2026-12-20); the rest keep their defaults", () => {
     const c = loadConfig({} as NodeJS.ProcessEnv).capabilities
+    expect(c['red-ci']).toBe('pr')
     expect(c['fix-types']).toBe('pr')
-    expect(c['red-ci']).toBe('report')
     expect(c['security-alerts']).toBe('report')
   })
 })

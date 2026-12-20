@@ -43,22 +43,31 @@ From OpenClaw's review of the same talk, the four pieces the first round didn't 
 
 The same rules run in idea-factory's builds (`lib/slop-scan.js`, with one repair round) and in Botchelor's lint.
 
+## Parked items, built (2026-12-20)
+
+- **Lint for RepoHQ's own code** (`eslint-rules/anti-slop.mjs`, loaded in `eslint.config.mjs`). Four local ESLint
+  rules, no new package: no `@ts-ignore` or `@ts-nocheck` (`@ts-expect-error` needs its reason), every explicit
+  `any` needs a `// any: <why>` next to it, no comments that restate the next line, no stock marketing copy in JSX.
+  All at `error`, since `npm run lint` allows no warnings; the six existing `any` uses were typed or explained.
+- **Erosion scorecard** (`factory/lib/erosion.ts`). On each repo's first cycle of the week, the factory reads the
+  fresh clone and records an `erosion` ledger entry: source files and lines, the largest files, functions over 80
+  lines, repeated 6-line blocks, files over 500 lines, and lines added and deleted that week. The score is long
+  functions + duplicated blocks + large files. The morning report's Architect section shows each repo's score and
+  change, and when a repo gets worse two weeks running it gives the refactor request to paste into Agent HQ (which
+  runs it as an owner request). Not built: a RepoHQ page section and a database column for the trend.
+- **Incidents start a fix PR.** `red-ci` is at `pr` in `factory/factory.config.json`: a workflow that's red on a
+  base branch (Botchelor's scheduled smoke-live when the live site breaks, for one) gets a proposed fix PR, guarded
+  by the red-ci oracle (that workflow passes on the PR), review by stakes and auto-revert. Set it back to `report`
+  for investigations only.
+- **Failed runs become test cases** (`factory/lib/eval-candidates.ts`). The morning report's QA section lists the
+  last 14 days' changes the judge passed that turned out wrong (merges auto-reverted, PRs the owner closed), each
+  with the `npm run factory:judge-fixture` command that makes it a regression fixture. Adding one stays the owner's
+  call, since it fails CI until the judge learns to reject that change.
+- **PRs link to their session.** Every factory PR's Provenance names its ledger attempt and run, where the
+  transcript and judge inputs are kept, and the command to turn it into a test case (`sessionLine` in
+  `factory/lib/pr.ts`). idea-factory's pipeline PRs do the same.
+
 ## Next steps (designed, not built)
 
-- **Anti-slop lint for RepoHQ's own code.** RepoHQ lints with ESLint (`eslint-config-next`). Options: add Factory's
-  open-source ESLint plugin (Factory-AI/eslint-plugin), or move to Oxlint with Cloudflare's config plus the anti-slop
-  rules, as Botchelor does. Start at `warn` and promote rules one at a time. (The factory judge above already checks
-  what the factory writes.)
-- **Erosion scorecard.** SlopCodeBench shows agents re-implement code they already wrote, avoid libraries, rarely
-  delete and pile up complexity. A weekly factory job per live repo would record: the largest files and functions,
-  functions over a complexity threshold, duplicated blocks, dead code and unused exports (knip), and lines added
-  against lines deleted over the week. RepoHQ shows the trend per repo, and the factory opens a refactor task when a
-  repo gets worse two weeks running. Needs: a sensor in `factory/lib/sensors.ts`, a ledger entry type, a column or
-  table for the trend, and a repo page section.
-- **Incidents start a fix PR.** The factory already investigates red CI on a base branch (`red-ci`, at `report`
-  since Phase 78), and Botchelor's scheduled `smoke-live` workflow turns its main branch red when the live site
-  breaks. Promoting `red-ci` to `pr` in `factory/factory.config.json` (`"capabilities": { "red-ci": "pr" }`) would turn
-  those investigations into proposed fixes, which review by stakes and auto-revert still guard. It's the owner's
-  call when the investigations have earned it.
-- **Failed runs become eval cases.** A failed factory attempt or pipeline build could be saved as a fixture in
-  `factory/judge-fixtures/` so later runs are checked against it.
+- **Erosion on RepoHQ's repo pages.** The scorecards are in the factory ledger; a column or table and a repo page
+  section would show the trend without the email. It's a schema change, so it waits for the owner.

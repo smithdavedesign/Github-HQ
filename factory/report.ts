@@ -31,6 +31,8 @@ import { readGrowthInput } from './context/growth'
 import { refreshOpenClawBrief } from './context/brief'
 import { systemStatus } from './system/status'
 
+const FIXTURE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), 'judge-fixtures')
+
 const log = (...a: unknown[]) => console.log(`[report ${new Date().toISOString().slice(11, 19)}]`, ...a)
 
 /** Failing-now and 24h counts from `system_events` (docs/logging.md). Null without a database. */
@@ -87,6 +89,8 @@ async function main() {
     preflight: await runPreflight(cfg).catch(() => []),
     systemEvents: await systemEventsSummary(cfg).catch(() => null),
     autonomy: cfg.autonomy,
+    // Names of the judge fixtures already in the repo, so a change that's already a test case isn't suggested again.
+    judgeFixtures: existsSync(FIXTURE_DIR) ? readdirSync(FIXTURE_DIR).map(f => f.toLowerCase()) : [],
   }
   // The OpenClaw agents' system brief (factory/context/brief.ts): rewritten daily with the fresh index.
   const briefFiles = refreshOpenClawBrief(input.systemEvents?.failingNow ?? [], now)
