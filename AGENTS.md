@@ -67,6 +67,7 @@ Anything that runs on a schedule or in the background logs to the shared system 
 - **Who merges:** everything merges itself on the owner's repos (his call: autonomy 2026-10-12, interactive sessions too since 2026-10-13, "full send").
   - The factory merges its own PRs once every check is green and nothing objected, and reverts a merge that turns the base branch red (`factory/lib/automerge.ts`, config `autonomy`, the reconcile step in `factory/run.ts`).
   - The factory never merges a PR touching `factory/`, `.github/workflows/` or `src/lib/agents/model-router.ts`: an autonomous agent doesn't rewrite its own rules.
+  - Nor one touching a high-stakes path (`autonomy.highStakesPatterns`: schema and migrations, sign-in, payments, env files, secrets): the owner reviews those first (review by stakes, 2026-12-20, [docs/anti-slop.md](docs/anti-slop.md)). Every factory PR carries the `agent-written` label.
   - An interactive session (you, now) opens a PR so CI runs, merges it yourself once every check is green (`gh pr merge --merge`), then does the deploy step (`bash factory/bin/install-launchd.sh` for factory code; Vercel deploys the app). The owner reviews afterwards, not before. Never force-push or delete.
 
 ### E2E tests
@@ -142,3 +143,8 @@ Without them, Vercel's preview build will fail on edge routes that import `@/lib
 - Do not skip `npm run build` — the CI `build` job gates every push.
 - Do not add `'use client'` to server action files.
 - Do not add new cron schedules without checking for existing duplicates.
+
+### Owning the code (2026-12-20)
+- You own this codebase and will keep building on it: reuse existing code and libraries before writing new ones, refactor when new work doesn't fit, and delete code your change makes dead.
+- A mistake that shows up twice becomes a check (lint rule, test, hook) and a line in [GUARDRAILS.md](GUARDRAILS.md).
+- Say when an agent wrote it: PRs an agent opens carry the `agent-written` label.

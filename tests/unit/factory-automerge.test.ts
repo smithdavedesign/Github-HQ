@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { SMOKE_WAIT_MS, automerge, checkState, factoryMergeDecision, smokeWait, mergesToWatch, postMergeVerdict, protectedTouched, revertSteps, watchMerged, type AutonomyDeps, type PrMergeInfo } from '../../factory/lib/automerge'
-import { loadConfig } from '../../factory/lib/config'
+import { SMOKE_WAIT_MS, automerge, checkState, factoryMergeDecision, highStakesTouched, smokeWait, mergesToWatch, postMergeVerdict, protectedTouched, revertSteps, watchMerged, type AutonomyDeps, type PrMergeInfo } from '../../factory/lib/automerge'
+import { DEFAULT_HIGH_STAKES, loadConfig } from '../../factory/lib/config'
 import { readLedger, toAttemptRecords, type AttemptEntry, type LedgerEntry, type PostmergeEntry } from '../../factory/lib/ledger'
 import type { ProcOptions, ProcResult } from '../../factory/lib/proc'
 import type { SmokeEntry } from '../../factory/lib/smoke'
@@ -285,5 +285,22 @@ describe('automerge and watchMerged against a fake GitHub', () => {
     expect(readLedger(home).find(e => e.type === 'postmerge')).toMatchObject({ passed: false, revertUrl: null, revertSha: null, revertError: 'git push -q failed: remote: Permission denied' })
     expect(events.at(-1)).toMatchObject({ event: 'revert', status: 'fail' })
     expect(mergesToWatch(readLedger(home), NOW), 'nothing more to watch').toEqual([])
+  })
+})
+
+describe('review by stakes', () => {
+  it('leaves a PR touching schema, migrations, sign-in, payments, env files or secrets for the owner', () => {
+    for (const f of ['lib/db-schema.ts', 'drizzle/0007_users.sql', 'prisma/migrations/1/x.sql', 'src/auth/session.ts', 'middleware.ts', 'app/api/stripe/webhook/route.ts', '.env.example', 'src/lib/secrets.ts']) {
+      const d = decide({ files: [{ path: 'src/a.ts' }, { path: f }] }, { highStakesPatterns: DEFAULT_HIGH_STAKES })
+      expect(d.action, f).toBe('leave')
+      expect(d.reason).toMatch(/owner reviews first/)
+    }
+  })
+  it('merges everything else, and nothing is held without patterns', () => {
+    expect(decide({ files: [{ path: 'src/components/Hero.tsx' }, { path: 'README.md' }] }, { highStakesPatterns: DEFAULT_HIGH_STAKES }).action).toBe('merge')
+    expect(decide({ files: [{ path: 'lib/db-schema.ts' }] }).action).toBe('merge')
+  })
+  it('matches case-insensitively and only the listed shapes', () => {
+    expect(highStakesTouched(['src/Auth/Login.tsx', 'src/author.ts', 'docs/schema.md'], DEFAULT_HIGH_STAKES)).toEqual(['src/Auth/Login.tsx'])
   })
 })
