@@ -150,9 +150,9 @@ describe('what the router learns', () => {
 })
 
 describe('config', () => {
-  it('merging is off unless the config turns it on; reverts and the protected paths default on', () => {
+  it('merging is off unless the config turns it on; reverts, protected paths and high-stakes paths default on', () => {
     const cfg = loadConfig({ FACTORY_CONFIG: '/nonexistent/factory.config.json' } as unknown as NodeJS.ProcessEnv)
-    expect(cfg.autonomy).toEqual({ merge: false, revert: true, protectedPaths: PROTECTED })
+    expect(cfg.autonomy).toEqual({ merge: false, revert: true, protectedPaths: PROTECTED, highStakesPatterns: DEFAULT_HIGH_STAKES })
     expect(loadConfig({} as NodeJS.ProcessEnv).autonomy.merge).toBe(true) // factory/factory.config.json: the owner's call
   })
 })
