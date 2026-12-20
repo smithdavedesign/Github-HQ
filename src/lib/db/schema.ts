@@ -591,6 +591,31 @@ export const healthScoreHistory = pgTable('health_score_history', {
   index('hsh_repo_id_idx').on(table.repoId),
 ])
 
+/**
+ * The factory's weekly code-health scorecard per repo (factory/lib/erosion.ts): long functions, duplicated
+ * blocks and large files, measured from a fresh clone. The factory writes it (factory/lib/sink.ts
+ * mirrorErosion) and the repo page shows the trend. The ledger stays the source of truth; one row per repo
+ * per day. Apply: npm run factory:migrate (factory/sql/0006_code_erosion.sql).
+ */
+export const codeErosion = pgTable('code_erosion', {
+  id: serial('id').primaryKey(),
+  repoId: integer('repo_id').notNull().references(() => repositories.id, { onDelete: 'cascade' }),
+  recordedDate: date('recorded_date').notNull(),
+  recordedAt: timestamp('recorded_at', { mode: 'date', withTimezone: true }).notNull(),
+  score: integer('score').notNull(),          // longFunctions + duplicateBlocks + largeFiles
+  longFunctions: integer('long_functions').notNull(),
+  duplicateBlocks: integer('duplicate_blocks').notNull(),
+  largeFiles: integer('large_files').notNull(),
+  files: integer('files').notNull(),
+  lines: integer('lines').notNull(),
+  added7d: integer('added_7d').notNull(),
+  deleted7d: integer('deleted_7d').notNull(),
+  // The worst spots: {largest, longest, duplicateExample} (ErosionMetrics), paths inside the repo only.
+  details: jsonb('details'),
+}, (table) => [
+  uniqueIndex('code_erosion_repo_date_idx').on(table.repoId, table.recordedDate),
+])
+
 // ─── Digests (Phase 8 — weekly triage briefing) ───────────────────────────────
 
 export const digests = pgTable('digests', {

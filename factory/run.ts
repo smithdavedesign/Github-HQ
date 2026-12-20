@@ -37,7 +37,7 @@ import { branchName, commitMessage, prBody, prTitle } from './lib/pr'
 
 import { run, type Runner } from './lib/proc'
 import { SANDBOX_MODEL_KEY, Sandbox, dockerAvailable, ensureDocker, ensureSandboxImages, sandboxModels, sweepSandboxes } from './lib/sandbox'
-import { factoryRepos, healthScores, recordApprovalNeeded, recordAttempt, recordResolution, recordValue } from './lib/sink'
+import { factoryRepos, healthScores, mirrorErosion, recordApprovalNeeded, recordAttempt, recordResolution, recordValue } from './lib/sink'
 import { prValueFromLabels } from '../src/lib/agents/pr-value'
 import { pendingOutcomes, scoreOutcome } from './lib/outcomes'
 import { failedLog, rankOpportunities, senseRepo } from './lib/sensors'
@@ -53,7 +53,7 @@ import { RESULT_PREFIX, Tracer, finishRun, formatProtocolLine, startRun, type Ru
 import { isAllowlisted, isOpenRequestStatus } from '../src/lib/agents/factory-request-utils'
 import { judge, type DiffInfo, type Verdict } from './lib/verify'
 import { hasDesignTokens } from './lib/anti-slop'
-import { erosionDue, measureErosion, isSource, score as erosionScore } from './lib/erosion'
+import { erosionDue, erosionHistory, measureErosion, isSource, score as erosionScore } from './lib/erosion'
 import { NEEDS_REVIEW_LABEL, adversaryAction, adversarySection, runAdversary, type AdversaryResult } from './lib/adversary'
 import { trimCheck, type JudgeInputRecord } from './lib/judge-fixture'
 import { auditFixTargets, isArboristCrash, lockfileOnlyRetryArgs, onlyForceFixes } from './lib/npm-audit'
@@ -420,6 +420,8 @@ async function recordErosion(cfg: FactoryConfig, repo: string, dir: string): Pro
     const metrics = measureErosion(files, log7.code === 0 ? log7.output : '')
     appendEntry(cfg.home, { type: 'erosion', repo, at: new Date().toISOString(), metrics, score: erosionScore(metrics) })
     log(`${repo}: erosion scorecard ${erosionScore(metrics)} (${metrics.longFunctions} long functions, ${metrics.duplicateBlocks} duplicated blocks, ${metrics.largeFiles} large files)`)
+    // The repo page in RepoHQ shows the trend (code_erosion); the last 8 weeks, so missed weeks fill in.
+    await mirrorErosion(cfg, repo, erosionHistory(readLedger(cfg.home), repo).slice(-8))
   } catch (err) {
     log(`${repo}: erosion scorecard skipped: ${err instanceof Error ? err.message : String(err)}`)
   }

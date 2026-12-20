@@ -54,7 +54,11 @@ The same rules run in idea-factory's builds (`lib/slop-scan.js`, with one repair
   lines, repeated 6-line blocks, files over 500 lines, and lines added and deleted that week. The score is long
   functions + duplicated blocks + large files. The morning report's Architect section shows each repo's score and
   change, and when a repo gets worse two weeks running it gives the refactor request to paste into Agent HQ (which
-  runs it as an owner request). Not built: a RepoHQ page section and a database column for the trend.
+  runs it as an owner request). Each scorecard is also written to the `code_erosion` table (the last 8 weeks
+  on every run, so missed weeks fill in), and the repo page's Overview shows a Code health card: the score, the
+  change from last week, a sparkline, the three counts, the worst spots, and a warning when it got worse two weeks
+  running. The table comes from `npm run factory:migrate` (`factory/sql/0006_code_erosion.sql`); until then the
+  card stays hidden and the factory's write is skipped quietly.
 - **Incidents start a fix PR.** `red-ci` is at `pr` in `factory/factory.config.json`: a workflow that's red on a
   base branch (Botchelor's scheduled smoke-live when the live site breaks, for one) gets a proposed fix PR, guarded
   by the red-ci oracle (that workflow passes on the PR), review by stakes and auto-revert. Set it back to `report`
@@ -69,5 +73,4 @@ The same rules run in idea-factory's builds (`lib/slop-scan.js`, with one repair
 
 ## Next steps (designed, not built)
 
-- **Erosion on RepoHQ's repo pages.** The scorecards are in the factory ledger; a column or table and a repo page
-  section would show the trend without the email. It's a schema change, so it waits for the owner.
+Nothing parked is left. New proposals start in the spec.
