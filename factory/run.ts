@@ -52,6 +52,7 @@ import { claimRequest, loadRequest, mirrorOwnerRequest, requeueMirrored, resolve
 import { RESULT_PREFIX, Tracer, finishRun, formatProtocolLine, startRun, type RunResult } from './lib/trace'
 import { isAllowlisted, isOpenRequestStatus } from '../src/lib/agents/factory-request-utils'
 import { judge, type DiffInfo, type Verdict } from './lib/verify'
+import { hasDesignTokens } from './lib/anti-slop'
 import { NEEDS_REVIEW_LABEL, adversaryAction, adversarySection, runAdversary, type AdversaryResult } from './lib/adversary'
 import { trimCheck, type JudgeInputRecord } from './lib/judge-fixture'
 import { auditFixTargets, isArboristCrash, lockfileOnlyRetryArgs, onlyForceFixes } from './lib/npm-audit'
@@ -79,6 +80,8 @@ let copilotInstalled = false
 let copilotQuotaLeft = true
 /** Id of the most recent attempt written (parent of the next tier's attempt on escalation). */
 let lastAttemptId: string | null = null
+/** Why the last judged attempt was rejected, shown to the next tier's builder (anti-slop loop, 2026-12-20). */
+let lastRejection: string | null = null
 /** Built sandbox image tags; null when cfg.sandbox.mode is 'off'. */
 let sandboxImages: { worker: string; egress: string } | null = null
 const log = (...a: unknown[]) => console.log(`[factory ${new Date().toISOString().slice(11, 19)}]`, ...a)
@@ -729,7 +732,7 @@ async function runLadder(ctx: TaskContext, task: FactoryTask, ledger: ReturnType
         return 'deferred'
       }
     }
-    const result = await attempt(ctx, task, tier, exploring, null, parentId)
+    const result = await attempt(ctx, task, tier, exploring, null, parentId, parentId ? lastRejection : null)
     attemptedFree = true
     if (result === 'pr' || result === 'verified') return result
     if (result === 'rate_limited') return 'deferred'
@@ -741,9 +744,19 @@ async function runLadder(ctx: TaskContext, task: FactoryTask, ledger: ReturnType
   return 'failed'
 }
 
+/** Whether the target repo defines design tokens (anti-slop judge: default Tailwind colours count as stock then). */
+async function designTokensIn(dir: string): Promise<boolean> {
+  const files = await listFiles(dir)
+  return hasDesignTokens(files, f => {
+    try { const p = path.join(dir, f); return statSync(p).size < 200_000 ? readFileSync(p, 'utf8') : null } catch { return null }
+  })
+}
+
 async function attempt(
   ctx: TaskContext, task: FactoryTask, tier: ModelTier, exploring: boolean, auditBefore: AuditCounts | null = null, parentId: string | null = null,
+  priorRejection: string | null = null,
 ): Promise<'pr' | 'verified' | 'failed' | 'rate_limited'> {
+  lastRejection = null
   const { cfg, repo, dir, ws, base, pkg, specs, args } = ctx
   let { baseline } = ctx
   const deps = task.kind === 'deps-audit'
@@ -769,7 +782,7 @@ async function attempt(
   tracer.step('attempt', 'start', `${task.kind} · ${tier} ${deps || lintFix ? '(no model)' : `${harnessFor(tier)} → ${model}`}${ws.sandbox ? ' · sandboxed' : ''}`,
     { kind: task.kind, tier, model, exploring, parentId }, { jobId: attemptId })
   const promptPkg = { ...pkg, scripts: collectPackageInfo(dir).scripts }
-  const prompt = deps ? 'npm audit fix' : lintFix ? (lintSpec?.display ?? 'lint') : buildPrompt(task, tier, promptPkg, specs.filter(s => task.verify.includes(s.name)).map(s => s.display), repo)
+  const prompt = deps ? 'npm audit fix' : lintFix ? (lintSpec?.display ?? 'lint') : buildPrompt(task, tier, promptPkg, specs.filter(s => task.verify.includes(s.name)).map(s => s.display), repo, priorRejection)
   if (!deps && !lintFix) log(`${repo}: ${tier} ${harnessFor(tier)} → ${model}${ws.sandbox ? ' (sandboxed)' : ''}`)
 
   // Inside the sandbox the agent reaches LiteLLM through the egress relay, not localhost.
@@ -839,6 +852,7 @@ async function attempt(
   // Scripts/deps from every package.json (root + sub-packages like client/, server/).
   const judgeInputs = diff.files.length > 0 ? {
     ...collectPackageInfo(dir), readmeAfter, repo, repoFiles: await listFiles(dir), modelEdits: edits as DiffInfo,
+    antiSlop: cfg.judge.antiSlop !== false, hasDesignTokens: await designTokensIn(dir),
     audit: deps ? { before: auditBefore, after: addAudits(ctx.auditRoot ? await runAudit(ws.dir, undefined, ws.run) : null, ctx.auditDirs.length ? await runAuditIn(ws.dir, ctx.auditDirs, undefined, ws.run) : null) } : undefined,
     lintProblems: lintFix ? { before: lintProblems(baseline.find(b => b.name === 'lint')), after: lintProblems(after.find(a => a.name === 'lint')) } : undefined,
   } : null
@@ -881,6 +895,8 @@ async function attempt(
   if (!verdict.ok) {
     appendEntry(cfg.home, entry)
     lastAttemptId = entry.id
+    // Only a judged diff gives the next tier something to learn from (not a harness crash or no change).
+    lastRejection = judgeInputs ? verdict.reason : null
     await recordAttempt(cfg, entry, task.title)
     await resetWorktree(ws.dir, ws.run)
     if (ws.sandbox) await resetWorktree(dir)

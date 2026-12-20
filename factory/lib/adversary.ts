@@ -41,6 +41,8 @@ export const CHECKLIST = [
   'Is the diff larger than the fix needs?',
   'Does it hide an error (catch-and-ignore, defaults that mask failures, `any`/casts)?',
   'Could it change security, auth, data or money handling?',
+  // Craft and polish axis (2026-12-20): slop is a reason not to merge, with the line quoted as evidence.
+  'Craft and polish: does it add generic AI output a senior engineer would send back (boilerplate or wrappers the code doesn\'t need, comments that restate the code, stock UI such as purple-blue gradients or identical rounded-shadow cards, default colours instead of the project\'s tokens, or marketing clichés)?',
 ]
 
 /** Reviewer per builder tier: always a different model family from the builder. */

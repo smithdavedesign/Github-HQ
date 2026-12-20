@@ -315,11 +315,18 @@ const RULES = [
   // Telling the model it owns the code made it reuse and tidy more (Dex Horthy, AIE Code Summit 2026; 2026-12-20).
   'You own this repo and will keep working in it: reuse existing code and libraries instead of writing new versions, and delete code your fix makes dead.',
   'Never silence checks: no @ts-ignore, @ts-nocheck, eslint-disable, `any` casts to dodge errors, or .skip/.only in tests.',
+  // Anti-slop (2026-12-20): the judge rejects these, so say them up front (factory/lib/anti-slop.ts).
+  'Write it the way a careful senior engineer on this repo would. Type things properly: an `any` needs a "// any: <why>" comment. Comments explain why, never restate the next line. In UI, use the project\'s own components, design tokens and copy style: no stock purple-blue gradients, identical rounded-shadow cards, extra wrapper elements or marketing phrases like "supercharge your workflow".',
   'Do not edit lockfiles, CI workflows (.github/), environment files, or dependencies.',
   'Do not commit, push or create branches — the factory handles git.',
 ]
 
-export function buildPrompt(task: FactoryTask, tier: ModelTier, pkg: PackageJson | null, checkCommands: string[], repo?: string): string {
+/** What the next tier's builder is told about the attempt the judge just rejected. */
+export function priorRejectionLine(reason: string): string {
+  return `- A previous attempt at this task was rejected by the factory's judge: ${reason.slice(0, 300)}. Don't repeat that.`
+}
+
+export function buildPrompt(task: FactoryTask, tier: ModelTier, pkg: PackageJson | null, checkCommands: string[], repo?: string, priorRejection?: string | null): string {
   if (task.kind === 'docs-readme') {
     const scripts = Object.keys(pkg?.scripts ?? {})
     return [
@@ -342,6 +349,7 @@ export function buildPrompt(task: FactoryTask, tier: ModelTier, pkg: PackageJson
       ...RULES.map(r => `- ${r}`),
     ]
     if (checkCommands.length > 0) lines.push(`- When done, run ${checkCommands.map(c => `\`${c}\``).join(' and ')} and iterate until they pass.`)
+    if (priorRejection) lines.push(priorRejectionLine(priorRejection))
     return lines.join('\n')
   }
 
@@ -360,6 +368,7 @@ export function buildPrompt(task: FactoryTask, tier: ModelTier, pkg: PackageJson
     lines.push(`- When done, run ${checkCommands.map(c => `\`${c}\``).join(' and ')} to confirm, and iterate until they pass.`)
   }
   if (task.scoped && task.files.length > 0) lines.push(`- The errors are in: ${task.files.join(', ')}.`)
+  if (priorRejection) lines.push(priorRejectionLine(priorRejection))
   return lines.join('\n')
 }
 

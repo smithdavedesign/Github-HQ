@@ -1,3 +1,4 @@
+import { antiSlop } from './anti-slop'
 import type { AuditCounts, CheckResult } from './checks'
 import { TEST_FILE, coverageDelta, diffSanity, importValidation, testIntegrity, typeEscapes } from './judge-rules'
 import type { FactoryTask } from './tasks'
@@ -83,6 +84,10 @@ export function judge(input: {
   audit?: { before: AuditCounts | null; after: AuditCounts | null }
   /** lint-autofix only: ESLint problem totals before/after. */
   lintProblems?: { before: number | null; after: number | null }
+  /** Anti-slop lint step (factory/lib/anti-slop.ts); on unless factory.config.json turns it off. */
+  antiSlop?: boolean
+  /** The repo defines its own design tokens, so Tailwind's default palette counts as stock. */
+  hasDesignTokens?: boolean
 }): Verdict {
   const { task, baseline, after, diff } = input
 
@@ -121,6 +126,10 @@ export function judge(input: {
     ?? importValidation(diff, input.deps ?? [], input.repoFiles)
     ?? coverageDelta(baseline, after)
   if (v2) return v2
+
+  // Anti-slop lint step (2026-12-20): generic AI patterns are sent back before any model reviews them.
+  const slop = input.antiSlop === false ? null : antiSlop(diff, { hasDesignTokens: input.hasDesignTokens })
+  if (slop) return slop
 
   if (task.scoped && task.files.length > 0) {
     const outside = diff.files.filter(f => !task.files.includes(f.path))

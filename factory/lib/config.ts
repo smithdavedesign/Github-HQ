@@ -92,6 +92,8 @@ export interface FactoryConfig {
   judge: {
     /** Advisory "prove this should NOT merge" pass after the deterministic judge (Phase 77). */
     adversarial: { enabled: boolean; timeoutMs: number; reviewers: Partial<Record<ModelTier, string>> }
+    /** Anti-slop lint step inside the judge (factory/lib/anti-slop.ts). On unless set to false. */
+    antiSlop?: boolean
   }
   /** Optional RepoHQ sink — mirrors attempts into portfolio_events. */
   repohq: { databaseUrl: string | null; userId: string | null }
@@ -241,6 +243,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): FactoryConfig 
         timeoutMs: json.judge?.adversarial?.timeoutMs ?? 180_000,
         reviewers: { ...DEFAULT_REVIEWERS, ...json.judge?.adversarial?.reviewers },
       },
+      antiSlop: json.judge?.antiSlop ?? true,
     },
     repohq: {
       // Reuse RepoHQ's own .env.local rather than copying the DB secret elsewhere.

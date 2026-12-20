@@ -12,20 +12,43 @@ human attention where it changes the result, and lets checks catch everything th
 
 | Practice | Where | Status |
 | --- | --- | --- |
-| Review by stakes: PRs touching schema, sign-in, payments, env files or secrets wait for the owner | RepoHQ factory (`autonomy.highStakesPatterns`, `factory/lib/automerge.ts`); idea-factory (`policy.autonomy.highStakesPatterns`, live products only) | Merged once these PRs are |
-| Agents own the code: reuse before rewriting, delete dead code | Factory task rules (`factory/lib/tasks.ts`); idea-factory build prompts (`lib/craft.js`); Botchelor `AGENTS.md` | Same |
-| Twice, then a guardrail | `GUARDRAILS.md` in RepoHQ and Botchelor; idea-factory builds keep the product's `GUARDRAILS.md` | Same |
-| Check the work against the spec before stopping | idea-factory build prompts | Same |
-| Anti-slop lint | Botchelor: dmmulroy/anti-slop's Oxlint rules, vendored, at `warn` | Same |
-| Anti-slop rules for pages and copy | idea-factory go-live and growth builds (`lib/craft.js`) | Same |
-| Say when an agent wrote it | `agent-written` label on every factory and pipeline PR | Same |
-| One-page plan for risky changes on live products | idea-factory growth builds write `docs/plans/<date>-<name>.html`; the PR waits for the owner | Same |
+| Review by stakes: PRs touching schema, sign-in, payments, env files or secrets wait for the owner | RepoHQ factory (`autonomy.highStakesPatterns`, `factory/lib/automerge.ts`); idea-factory (`policy.autonomy.highStakesPatterns`, live products only) | Merged 2026-12-20 |
+| Agents own the code: reuse before rewriting, delete dead code | Factory task rules (`factory/lib/tasks.ts`); idea-factory build prompts (`lib/craft.js`); Botchelor `AGENTS.md` | Merged 2026-12-20 |
+| Twice, then a guardrail | `GUARDRAILS.md` in RepoHQ and Botchelor; idea-factory builds keep the product's `GUARDRAILS.md` | Merged 2026-12-20 |
+| Check the work against the spec before stopping | idea-factory build prompts | Merged 2026-12-20 |
+| Anti-slop lint | Botchelor: dmmulroy/anti-slop's Oxlint rules, vendored, at `warn` | Merged 2026-12-20 |
+| Anti-slop rules for pages and copy | idea-factory go-live and growth builds (`lib/craft.js`) | Merged 2026-12-20 |
+| Say when an agent wrote it | `agent-written` label on every factory and pipeline PR | Merged 2026-12-20 |
+| One-page plan for risky changes on live products | idea-factory growth builds write `docs/plans/<date>-<name>.html`; the PR waits for the owner | Merged 2026-12-20 |
+
+## Second round (2026-12-20)
+
+From OpenClaw's review of the same talk, the four pieces the first round didn't cover:
+
+- **Anti-slop step in the factory judge** (`factory/lib/anti-slop.ts`, called from `judge()` in
+  `factory/lib/verify.ts`). It runs after the integrity rules and before the adversarial reviewer, on the lines a change
+  adds (lines it only moved don't count), and rejects:
+  - `any` in source without a reason next to it (`// any: <why>`); suppression comments were already rejected;
+  - three or more comments that restate the code, or banner comments;
+  - stock marketing copy in UI files ("supercharge your…", "unlock the power of…", lorem ipsum);
+  - two or more stock purple-blue gradients, or three identical rounded-shadow-gray-border cards;
+  - in a repo with its own design tokens (a Tailwind `@theme` block, colour custom properties or a tokens file),
+    five or more uses of Tailwind's default palette.
+  `"judge": { "antiSlop": false }` in `factory/factory.config.json` turns it off.
+- **Rejections go back to the builder.** When a tier's attempt is rejected, the next tier's prompt says why
+  (`priorRejectionLine` in `factory/lib/tasks.ts`), so the escalation fixes that instead of repeating it.
+- **Craft and polish** is a question on the adversarial reviewer's checklist (`factory/lib/adversary.ts`), with the
+  offending line quoted as evidence like every other issue.
+- **Builders are told up front**: one task rule covers typing, comments and the UI rules above.
+
+The same rules run in idea-factory's builds (`lib/slop-scan.js`, with one repair round) and in Botchelor's lint.
 
 ## Next steps (designed, not built)
 
-- **Anti-slop lint for RepoHQ.** RepoHQ lints with ESLint (`eslint-config-next`). Options: add Factory's open-source
-  ESLint plugin (Factory-AI/eslint-plugin), or move to Oxlint with Cloudflare's config plus the anti-slop rules, as
-  Botchelor does. Start at `warn` and promote rules one at a time.
+- **Anti-slop lint for RepoHQ's own code.** RepoHQ lints with ESLint (`eslint-config-next`). Options: add Factory's
+  open-source ESLint plugin (Factory-AI/eslint-plugin), or move to Oxlint with Cloudflare's config plus the anti-slop
+  rules, as Botchelor does. Start at `warn` and promote rules one at a time. (The factory judge above already checks
+  what the factory writes.)
 - **Erosion scorecard.** SlopCodeBench shows agents re-implement code they already wrote, avoid libraries, rarely
   delete and pile up complexity. A weekly factory job per live repo would record: the largest files and functions,
   functions over a complexity threshold, duplicated blocks, dead code and unused exports (knip), and lines added
