@@ -312,6 +312,8 @@ const RULES = [
   // by the sandbox and gave up asking for approval (2026-10-07).
   'The repository is already checked out in your current working directory. Edit the files there; do not clone, fetch or download it.',
   'Make the smallest change that fixes the problem. Do not refactor unrelated code.',
+  // Telling the model it owns the code made it reuse and tidy more (Dex Horthy, AIE Code Summit 2026; 2026-12-20).
+  'You own this repo and will keep working in it: reuse existing code and libraries instead of writing new versions, and delete code your fix makes dead.',
   'Never silence checks: no @ts-ignore, @ts-nocheck, eslint-disable, `any` casts to dodge errors, or .skip/.only in tests.',
   'Do not edit lockfiles, CI workflows (.github/), environment files, or dependencies.',
   'Do not commit, push or create branches — the factory handles git.',

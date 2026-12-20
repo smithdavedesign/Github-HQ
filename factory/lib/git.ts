@@ -137,8 +137,14 @@ export async function createDraftPr(dir: string, opts: { base: string; head: str
   const r = await withRetry('gh pr create', 3, () => run('gh', ['pr', 'create', '--draft', '--base', opts.base, '--head', opts.head, '--title', opts.title, '--body', opts.body], { cwd: dir, timeoutMs: 120_000 }))
   const url = r.output.match(/https:\/\/github\.com\/\S+\/pull\/\d+/)?.[0]
   if (!url) throw new Error(`gh pr create returned no URL: ${r.output.slice(-200)}`)
+  // Say an agent wrote it (No AI Slop Manifesto, 2026-12-20). Best-effort: a label never fails a run.
+  const repo = url.match(/github\.com\/([^/]+\/[^/]+)\/pull\//)?.[1]
+  if (repo) await addPrLabel(url, repo, AGENT_WRITTEN_LABEL, 'Written by an agent; reviewed as the stakes call for').catch(() => false)
   return url
 }
+
+/** The label every PR an agent opens carries. */
+export const AGENT_WRITTEN_LABEL = 'agent-written'
 
 /** Commits on a PR beyond the factory's one: a human's edits (review-load proxy, Phase 79). null when gh fails. */
 export async function humanCommitsOn(prUrl: string, runner: Runner = run): Promise<number | null> {

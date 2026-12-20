@@ -60,17 +60,26 @@ export function protectedTouched(files: string[], protectedPaths: string[]): str
   return files.filter(f => protectedPaths.some(p => (p.endsWith('/') ? f.startsWith(p) : f === p)))
 }
 
+/** The changed paths matching any high-stakes pattern (case-insensitive regexes; review by stakes). */
+export function highStakesTouched(files: string[], patterns: string[]): string[] {
+  const res = patterns.map(p => new RegExp(p, 'i'))
+  return files.filter(f => res.some(re => re.test(f)))
+}
+
 /**
  * What to do with one open factory PR (pure). `smokePending`: the PR's preview smoke test hasn't run
  * yet and is still worth waiting for (the caller decides how long).
  */
 export function factoryMergeDecision(input: {
-  pr: PrMergeInfo; attempt: AttemptEntry; smoke?: SmokeEntry | null; smokePending?: boolean; protectedPaths: string[]; now: Date; settleMinutes?: number
+  pr: PrMergeInfo; attempt: AttemptEntry; smoke?: SmokeEntry | null; smokePending?: boolean; protectedPaths: string[]; highStakesPatterns?: string[]; now: Date; settleMinutes?: number
 }): { action: MergeAction; reason: string } {
-  const { pr, attempt, smoke, smokePending, protectedPaths, now, settleMinutes = 10 } = input
+  const { pr, attempt, smoke, smokePending, protectedPaths, highStakesPatterns = [], now, settleMinutes = 10 } = input
   if (pr.state !== 'OPEN') return { action: 'none', reason: 'not open' }
-  const touched = protectedTouched((pr.files ?? []).map(f => f.path), protectedPaths)
+  const files = (pr.files ?? []).map(f => f.path)
+  const touched = protectedTouched(files, protectedPaths)
   if (touched.length) return { action: 'leave', reason: `it changes ${touched.slice(0, 3).join(', ')}, which only the owner merges` }
+  const risky = highStakesTouched(files, highStakesPatterns)
+  if (risky.length) return { action: 'leave', reason: `it changes ${risky.slice(0, 3).join(', ')} (schema, sign-in, payments or secrets), which the owner reviews first` }
   const hold = (pr.labels ?? []).map(l => l.name).find(l => HOLD_LABELS.includes(l.toLowerCase()))
   if (hold) return { action: 'leave', reason: `it carries the ${hold} label` }
   if (pr.reviewDecision === 'CHANGES_REQUESTED') return { action: 'leave', reason: 'changes were requested in review' }
@@ -213,7 +222,7 @@ export async function automerge(cfg: AutonomyConfig, deps: AutonomyDeps): Promis
     const wait = (previews: boolean | null) => smokeWait({ enabled: cfg.smoke.enabled, smoke, attemptAt: a.at, now: at, previews })
     // Vercel is asked only when the PR would otherwise wait.
     const smokePending = wait(null) && wait(await getsPreviews(a.repo))
-    const d = factoryMergeDecision({ pr, attempt: a, smoke, smokePending, protectedPaths: cfg.autonomy.protectedPaths, now: at })
+    const d = factoryMergeDecision({ pr, attempt: a, smoke, smokePending, protectedPaths: cfg.autonomy.protectedPaths, highStakesPatterns: cfg.autonomy.highStakesPatterns, now: at })
     const subject = { repo: a.repo, pr: a.prUrl }
     if (d.action === 'leave' && lastHold.get(a.id) !== d.reason) {
       appendEntry(cfg.home, { type: 'automerge', attemptId: a.id, at: at.toISOString(), action: 'held', reason: d.reason })

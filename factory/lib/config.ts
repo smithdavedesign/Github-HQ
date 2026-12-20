@@ -4,6 +4,21 @@ import path from 'node:path'
 import type { ModelTier } from '../../src/lib/agents/model-router'
 import type { ScheduledJobName } from './queue'
 
+/**
+ * Paths whose changes are hard to undo once people use the product (review by stakes, 2026-12-20, from the
+ * AI factory upgrade spec): a factory PR touching one waits for the owner even when every check is green.
+ * Case-insensitive regexes over each changed path.
+ */
+export const DEFAULT_HIGH_STAKES = [
+  '(^|/)(migrations?|drizzle)/',
+  '(^|/)(db-)?schema\\.(ts|js|sql|prisma)$',
+  '\\.sql$',
+  '(^|/)(auth|middleware)(/|\\.|-|_)',
+  '(^|/)(stripe|checkout|billing|payments?)(/|\\.|-|_)',
+  '(^|/)\\.env',
+  '(^|/)(secrets?|credentials?)(/|\\.|-|_)',
+]
+
 export interface FactoryConfig {
   /** State dir: ledger, workspaces, logs, PAUSE kill-switch. */
   home: string
@@ -49,9 +64,11 @@ export interface FactoryConfig {
   /**
    * Autonomy (the owner's call, 2026-10-12; lib/automerge.ts): `merge` lets the factory merge its own PRs
    * once every check is green and nothing objected; `revert` undoes a merge whose commit turns the base
-   * branch red. PRs touching `protectedPaths` (the agents' own rules) stay with the owner.
+   * branch red. PRs touching `protectedPaths` (the agents' own rules) stay with the owner, and so do PRs
+   * touching `highStakesPatterns` (regexes: schema and migrations, sign-in, secrets, payments; review by
+   * stakes, 2026-12-20).
    */
-  autonomy: { merge: boolean; revert: boolean; protectedPaths: string[] }
+  autonomy: { merge: boolean; revert: boolean; protectedPaths: string[]; highStakesPatterns?: string[] }
   harnessTimeoutMs: number
   /** M0 (local 7B) either finishes fast or not at all. */
   m0TimeoutMs: number
@@ -198,6 +215,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): FactoryConfig 
       merge: json.autonomy?.merge ?? false,
       revert: json.autonomy?.revert ?? true,
       protectedPaths: json.autonomy?.protectedPaths ?? ['factory/', '.github/workflows/', 'src/lib/agents/model-router.ts'],
+      highStakesPatterns: json.autonomy?.highStakesPatterns ?? DEFAULT_HIGH_STAKES,
     },
     copilot: {
       enabled: json.copilot?.enabled ?? true,
