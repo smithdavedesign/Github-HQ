@@ -56,6 +56,7 @@ npm run factory:smoke -- <pr-url> [--paths /,/x] [--comment]   # preview smoke b
 npm run context -- build | search "<q>" | interests | overview   # the context index (factory/context)
 npm run factory:backfill-jobs           # copy ledger history into agent_jobs (needs ~/.repohq-factory/env sourced)
 npm run factory:morning -- --no-send   # build the morning report and print it
+npm run factory:blocker -- list        # what the report is carrying as blockers, with ages; drop "<key>" hides one, keep "<key>" brings it back
 bash factory/bin/setup-email.sh you@gmail.com   # one-time: Gmail app password → keychain, test email
 bash factory/bin/install-launchd.sh     # install once, or deploy at once (merges deploy themselves: below); deploys origin/main (--head: this checkout's HEAD); with REDIS_URL: the always-on worker; without: the calendar (cycles hourly 22:00–06:00 + 12:00/14:00/16:00 on AC, report 06:45, scout Sun 17:10)
 bash factory/bin/install-launchd.sh --uninstall
@@ -67,6 +68,19 @@ bash factory/bin/install-launchd.sh --now     # deploy without waiting: by defau
 ```bash
 touch ~/.repohq-factory/PAUSE           # kill switch (rm to resume)
 ```
+
+## Blockers that age out (2026-12-21)
+
+The morning email used to repeat the same red items for weeks. Now everything it shows as failing (a failing system event, a failed preflight check, an open PR past 7 days) is a blocker with an age (`factory/lib/blockers.ts`, state in `~/.repohq-factory/blockers.json`):
+
+- **Under 3 days:** news, shown where it always was.
+- **From day 3:** one numbered line under **Decisions** at the top: what it is, how long, and the decision (merge or close; fix it or drop it). It's left out of "Failing now", which counts it in one line.
+- **After 11 mornings as a decision:** parked. Out of the daily email, named on Mondays.
+- **Dropped** (`npm run factory:blocker -- drop "<key>"`): hidden until it recovers. If it fails again later, that's news.
+
+The email opens with **First sale** (the first focus product's road to revenue, this week's funnel, and blockers that name it), then Decisions, Today and Growth; decisions that name the focus product come first. The per-role updates follow in their old order.
+
+**One heavy job at a time:** while ai-stack's media-gen is rendering an image or video, or waiting for memory (`~/.local/state/media-gen.rendering`, `media-gen.waiting`), a cycle is skipped and a request waits 15 minutes (`mediaBusyOf` in `lib/worker-policy.ts`). A diffusion model needs 6 to 9 GB and a sandbox up to 4, on a 16 GB Mac.
 
 ## Configuration
 

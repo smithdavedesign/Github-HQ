@@ -12,7 +12,7 @@ import { REPOHQ_URL } from '../../src/lib/ideas/idea-utils'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { EVENTS_DIR, EVENTS_FILE, emitEvent, fingerprint, normalizeEvent, type SystemEvent } from './events'
+import { EVENTS_DIR, EVENTS_FILE, RETIRED_VERCEL_PROJECTS, emitEvent, fingerprint, normalizeEvent, type SystemEvent } from './events'
 import { refreshOpenClawBrief } from '../context/brief'
 import { sqlClient } from '../lib/sql-client'
 
@@ -173,11 +173,12 @@ export function workflowEvents(repo: string, workflows: Array<{ name: string; st
     w.state === 'active' ? `${repo} "${w.name}" is active` : `${repo} "${w.name}" is ${w.state} — re-enable with gh workflow enable`, { repo }, now))
 }
 
-/** Vercel production deployments (newest first) → one event per project: its latest finished deploy. */
+/** Vercel production deployments (newest first) → one event per project still deployed there: its latest finished deploy. */
 export function vercelEvents(deployments: Array<{ name: string; state?: string; readyState?: string; url?: string; inspectorUrl?: string }>, now = new Date()): SystemEvent[] {
   const latest = new Map<string, (typeof deployments)[number]>()
   for (const d of deployments) {
     const state = d.state ?? d.readyState ?? ''
+    if (RETIRED_VERCEL_PROJECTS.has(d.name)) continue // left Vercel: its last deploy says nothing (events.ts)
     if (!['READY', 'ERROR', 'CANCELED'].includes(state) || latest.has(d.name)) continue // still building: wait
     latest.set(d.name, d)
   }

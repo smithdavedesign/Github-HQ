@@ -83,6 +83,20 @@ export function normalizeEvent(raw: unknown): SystemEvent | null {
   }
 }
 
+/**
+ * Vercel projects nobody deploys any more: their last production deploy stays ERROR forever, so the deploy probe
+ * would call them failing for good. `repohq-deploy`: RepoHQ runs on the Mac since 2026-10-31 (ai-stack
+ * bin/repohq-web), and its dead deploy sat in "Failing now" every morning until 2026-12-21. Add a project here when
+ * it leaves Vercel; the collector stops reporting it and readers drop what it already reported.
+ */
+export const RETIRED_VERCEL_PROJECTS: ReadonlySet<string> = new Set(['repohq-deploy'])
+
+/** The fingerprints of checks that were retired: never shown as failing, whatever the log still holds. */
+export function retiredFingerprint(fp: string): boolean {
+  const m = /^vercel:([^:]+):deploy$/.exec(fp)
+  return !!m && RETIRED_VERCEL_PROJECTS.has(m[1]!)
+}
+
 /** What an alert is about: the same failure repeating is one alert, not one per run. */
 export function fingerprint(e: Pick<SystemEvent, 'system' | 'component' | 'event'>): string {
   return `${e.system}:${e.component}:${e.event}`

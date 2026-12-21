@@ -20,8 +20,8 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync } from 'node:fs'
-import { hostname } from 'node:os'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { homedir, hostname } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { DelayedError, Queue, UnrecoverableError, Worker, type Job } from 'bullmq'
@@ -38,7 +38,7 @@ import {
 import { dockerAvailableConfirmed } from './lib/sandbox'
 import { finishRun, parseProtocolLine, pruneRuns, startRun, type RunKind, type RunResult } from './lib/trace'
 import { HEARTBEAT_TIMEOUT_MS, configProblem, heartbeatAction, pickupCheck, recentStarts } from './lib/worker-health'
-import { JOB_TIMEOUT_MS, childCommand, gateFor, needsRequeue, requestFollowUp, requestOutcomeOf, runStatusFor, type HostState } from './lib/worker-policy'
+import { JOB_TIMEOUT_MS, childCommand, gateFor, mediaBusyOf, needsRequeue, requestFollowUp, requestOutcomeOf, runStatusFor, type HostState } from './lib/worker-policy'
 import { factoryRepos } from './lib/sink'
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
@@ -373,7 +373,18 @@ async function hostState(cfg: FactoryConfig, job: FactoryJobName): Promise<HostS
     requireAc: process.env.FACTORY_REQUIRE_AC !== '0',
     lockHolder: lockHolder(cfg.home),
     dockerUp: needsDocker ? await dockerUp(cfg) : null,
+    mediaBusy: needsDocker ? mediaBusy() : null,
   }
+}
+
+/** ai-stack media-gen's markers (factory/lib/worker-policy.ts mediaBusyOf): a file that can't be read isn't there. */
+function mediaBusy(): string | null {
+  const dir = path.join(homedir(), '.local', 'state')
+  const markers = (['rendering', 'waiting'] as const).flatMap(state => {
+    const file = path.join(dir, `media-gen.${state}`)
+    try { return [{ state, mtimeMs: statSync(file).mtimeMs, text: readFileSync(file, 'utf8') }] } catch { return [] }
+  })
+  return mediaBusyOf(markers, Date.now())
 }
 
 /**

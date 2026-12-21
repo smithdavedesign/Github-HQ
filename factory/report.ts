@@ -18,7 +18,8 @@ import { readManagedModels } from './lib/litellm-config'
 import { listAliases } from './lib/litellm-ops'
 import { run } from './lib/proc'
 import { freeQuota } from './lib/quota'
-import { buildMorningReport, factoryCantFixOf, cycleLogEntry, emailFailureReason, isCycleLog, toMime, type MorningReport, type RoleId, type RoleSection } from './lib/report'
+import { buildMorningReport, factoryCantFixOf, cycleLogEntry, emailFailureReason, isCycleLog, reportBlockers, toMime, type MorningReport, type RoleId, type RoleSection } from './lib/report'
+import { ageBlockers, readBlockerState, writeBlockerState } from './lib/blockers'
 import { factoryActivityOf, factoryRepos, latestHealthSnapshot, recentSyncs, recordNotification, repoSignalsOf, requestOutcomes } from './lib/sink'
 import { parseGhSearchPrs, type OpenPr } from '../src/lib/agents/open-prs'
 import { nextActions } from '../src/lib/portfolio/next-actions'
@@ -95,12 +96,15 @@ async function main() {
   // The OpenClaw agents' system brief (factory/context/brief.ts): rewritten daily with the fresh index.
   const briefFiles = refreshOpenClawBrief(input.systemEvents?.failingNow ?? [], now)
   if (briefFiles.length) log(`system brief written to ${briefFiles.length} OpenClaw agent(s)`)
-  let report = buildMorningReport(input)
+  // Blockers by age (factory/lib/blockers.ts): news for 3 days, then one decision each, then parked.
+  const blockers = ageBlockers(reportBlockers(input), readBlockerState(cfg.home), now, input.growth.focus)
+  writeBlockerState(cfg.home, blockers.state)
+  let report = buildMorningReport({ ...input, blockers: blockers.aged })
   // Opt-in: the local 7B model mis-paraphrased numbers in testing ("4 of 8 reviews completed"
   // for 4 *requested*), and a report the owner trusts can't misstate its own facts.
   if (argv.includes('--headlines') && input.liteLLMUp) {
     const headlines = await writeHeadlines(cfg, report.sections)
-    if (headlines) report = buildMorningReport({ ...input, headlines })
+    if (headlines) report = buildMorningReport({ ...input, blockers: blockers.aged, headlines })
   }
 
   const dir = path.join(cfg.home, 'reports')

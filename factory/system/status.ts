@@ -4,10 +4,13 @@
  * `get_system_status`.
  */
 import type { NeonQueryFunction } from '@neondatabase/serverless'
+import { retiredFingerprint } from './events'
 
 type Sql = NeonQueryFunction<false, false>
 
-export interface FailingEvent { fingerprint: string; status: string; message: string; ts: string }
+export interface FailingEvent { fingerprint: string; status: string; message: string; ts: string
+  /** When this run of failures began: its first failure after the last ok (absent when that couldn't be read). */
+  since?: string }
 export interface SystemCount { system: string; status: string; n: number }
 export interface RecentEvent { ts: string; system: string; component: string; event: string; status: string; message: string }
 
@@ -24,7 +27,20 @@ export interface SystemStatus {
  */
 export async function failingNow(sql: Sql): Promise<FailingEvent[]> {
   const latest = await sql`SELECT DISTINCT ON (fingerprint) fingerprint, status, message, ts FROM system_events WHERE status IN ('ok','fail') AND ts > now() - interval '7 days' ORDER BY fingerprint, ts DESC`
-  return (latest as FailingEvent[]).filter(r => r.status === 'fail')
+  // A retired check (events.ts) is never failing, whatever it last reported.
+  const failing = (latest as FailingEvent[]).filter(r => r.status === 'fail' && !retiredFingerprint(r.fingerprint))
+  if (!failing.length) return failing
+  // How long each has been failing, for the report's blocker ages (factory/lib/blockers.ts). Best-effort.
+  try {
+    const rows = await sql`SELECT e.fingerprint, min(e.ts) AS since FROM system_events e
+      WHERE e.fingerprint = ANY(${failing.map(f => f.fingerprint)}::text[]) AND e.status = 'fail'
+        AND e.ts > coalesce((SELECT max(o.ts) FROM system_events o WHERE o.fingerprint = e.fingerprint AND o.status = 'ok'), '-infinity'::timestamptz)
+      GROUP BY e.fingerprint`
+    const since = new Map((rows as Array<{ fingerprint: string; since: string | Date }>).map(r => [r.fingerprint, new Date(r.since).toISOString()]))
+    return failing.map(f => (since.has(f.fingerprint) ? { ...f, since: since.get(f.fingerprint) } : f))
+  } catch {
+    return failing
+  }
 }
 
 export async function systemStatus(sql: Sql, opts: { hours?: number; recent?: number } = {}): Promise<SystemStatus> {
