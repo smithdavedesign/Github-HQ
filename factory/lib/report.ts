@@ -12,7 +12,8 @@ import { evalCandidateLines, evalCandidates } from './eval-candidates'
 import type { AttemptEntry, AutomergeEntry, CiOracleEntry, LedgerEntry, PostmergeEntry, ResolutionEntry, ReviewEntry, ScanEntry, SignalsEntry, SmokeEntry } from './ledger'
 import { NOTHING_WORKABLE, STALE_PR_DAYS, rankOpportunities, type Opportunity } from './sensors'
 import { buildName, ideaLines, type IdeaState } from '../context/ideas'
-import { growthLines, todayLines, type GrowthInput } from '../context/growth'
+import { firstSaleLines, growthLines, todayLines, type GrowthInput } from '../context/growth'
+import { decisionLines, type AgedBlockers, type Blocker } from './blockers'
 import { computeFactoryKpis, kpiHeadline } from '../../src/lib/agents/factory-kpis'
 import { deadEndKey, deadEnds, latestSignals, toJobRecords } from './ledger'
 import { kpiTrend, nightShiftReadiness, readinessLine } from './night-shift'
@@ -63,9 +64,11 @@ export interface ReportInput {
   autonomy?: { merge: boolean; revert: boolean; protectedPaths: string[] }
   /** File names in factory/judge-fixtures/ (eval candidates already covered are left out). */
   judgeFixtures?: string[]
+  /** Today's blockers by age (factory/lib/blockers.ts, from reportBlockers below): older ones become decisions. */
+  blockers?: AgedBlockers
 }
 
-export type RoleId = 'overnight' | 'today' | 'ideas' | 'growth' | 'inbox' | 'next' | 'pm' | 'architect' | 'builder' | 'qa' | 'reviewer' | 'security' | 'ops' | 'retro' | 'ladder'
+export type RoleId = 'sale' | 'decide' | 'overnight' | 'today' | 'ideas' | 'growth' | 'inbox' | 'next' | 'pm' | 'architect' | 'builder' | 'qa' | 'reviewer' | 'security' | 'ops' | 'retro' | 'ladder'
 
 export interface RoleSection {
   id: RoleId
@@ -142,18 +145,39 @@ export function backlog(entries: LedgerEntry[], repos?: string[], now = new Date
 export interface SystemEventsSummary {
   hours: number
   counts: Array<{ system: string; status: string; n: number }>
-  failingNow: Array<{ fingerprint: string; message: string; ts: string }>
+  failingNow: Array<{ fingerprint: string; message: string; ts: string; since?: string }>
 }
 
-/** The system log (docs/logging.md): what's failing right now across every system, and the last day's volume. */
-export function systemEventLines(s: SystemEventsSummary | null | undefined): string[] {
+/**
+ * Everything the report shows as failing, as blockers to age (factory/lib/blockers.ts): failing system events,
+ * failed preflight checks, and open PRs past AGING_PR_DAYS (the age at which a bot PR pauses its repo). Pure.
+ */
+export function reportBlockers(input: Pick<ReportInput, 'systemEvents' | 'preflight' | 'openPrsAll' | 'now'>): Blocker[] {
+  return [
+    ...(input.systemEvents?.failingNow ?? []).map((f): Blocker => ({ key: f.fingerprint, kind: 'system', label: f.fingerprint, detail: f.message, since: f.since })),
+    ...(input.preflight ?? []).filter(c => !c.ok).map((c): Blocker => ({ key: `preflight:${c.name}`, kind: 'preflight', label: `preflight ${c.name}`, detail: c.detail, ...(c.fix ? { decision: c.fix } : {}) })),
+    ...(input.openPrsAll ?? []).filter(p => prAgeDays(p, input.now) >= AGING_PR_DAYS).map((p): Blocker => ({
+      key: `pr:${p.repo}#${p.number}`, kind: 'pr', label: `${short(p.repo)}#${p.number}`, detail: p.title.slice(0, 120), since: p.createdAt.toISOString(), url: p.url,
+    })),
+  ]
+}
+
+/**
+ * The system log (docs/logging.md): what's failing right now across every system, and the last day's volume.
+ * `aged`: fingerprints that are no longer news (a decision, parked or dropped: factory/lib/blockers.ts), left out
+ * of the list and counted in one line.
+ */
+export function systemEventLines(s: SystemEventsSummary | null | undefined, aged: ReadonlySet<string> = new Set()): string[] {
   if (!s) return []
   const systems = [...new Set(s.counts.map(c => c.system))].sort()
   const fails = (sys: string) => s.counts.filter(c => c.system === sys && c.status === 'fail').reduce((n, c) => n + c.n, 0)
   const total = (sys: string) => s.counts.filter(c => c.system === sys).reduce((n, c) => n + c.n, 0)
+  const fresh = s.failingNow.filter(f => !aged.has(f.fingerprint))
+  const older = s.failingNow.length - fresh.length
   return [
-    s.failingNow.length ? `⚠ Failing now (${s.failingNow.length}):` : 'Failing now: nothing, across every system the collector watches.',
-    ...s.failingNow.slice(0, 8).map(f => `✗ ${f.fingerprint}: ${f.message.slice(0, 160)}`),
+    fresh.length ? `⚠ Failing now (${fresh.length}):` : older ? 'Failing now: nothing new.' : 'Failing now: nothing, across every system the collector watches.',
+    ...fresh.slice(0, 8).map(f => `✗ ${f.fingerprint}: ${f.message.slice(0, 160)}`),
+    older ? `${plural(older, 'older failure')} not repeated here: each is a decision at the top, parked or dropped.` : '',
     systems.length ? `System log, last ${s.hours}h: ${systems.map(sys => `${sys} ${total(sys)}${fails(sys) ? ` (${fails(sys)} failed)` : ''}`).join(' · ')}.` : '',
   ].filter(Boolean)
 }
@@ -226,6 +250,18 @@ export function buildMorningReport(input: ReportInput): MorningReport {
   const stale = [...signals.values()].filter(s => s.botPrs?.stale.length)
 
   const sections: RoleSection[] = []
+
+  // ── First sale, then decisions: the report is ranked by what moves the focus product toward its first sale ──
+  const aged = input.blockers
+  const agedKeys = new Set([...(aged?.decide ?? []), ...(aged?.parked ?? []), ...(aged?.dropped ?? [])].map(b => b.key))
+  const focusSlug = input.growth?.focus.find(s => input.ideas?.some(i => i.slug === s))
+  if (input.growth && input.ideas?.length && focusSlug) {
+    const inTheWay = [...(aged?.decide ?? []), ...(aged?.fresh ?? [])].filter(b => `${b.key} ${b.label} ${b.detail}`.toLowerCase().includes(focusSlug.toLowerCase()))
+    sections.push({ id: 'sale', role: 'First sale', skill: 'the road to revenue', title: 'What stands between the focus product and its first sale', lines: firstSaleLines(input.ideas, input.growth, inTheWay) })
+  }
+  if (aged && (aged.decide.length || aged.parked.length)) {
+    sections.push({ id: 'decide', role: 'Decisions', skill: 'blockers older than 3 days', title: 'One decision each, then they leave the daily report', lines: decisionLines(aged, now) })
+  }
 
   // ── Done overnight: what the agents merged, reverted and decided on their own (autonomy, 2026-10-12) ──
   const overnight = overnightLines(entries, input.ideas ?? [], now)
@@ -382,7 +418,7 @@ export function buildMorningReport(input: ReportInput): MorningReport {
   sections.push({
     id: 'ops', role: 'Ops / SRE', skill: '/canary', title: 'Stack health and budgets',
     lines: [
-      ...systemEventLines(input.systemEvents),
+      ...systemEventLines(input.systemEvents, agedKeys),
       ...pre.lines,
       ...(health?.lines ?? []),
       `LiteLLM gateway: ${input.liteLLMUp ? 'up' : 'DOWN'}.`,
@@ -446,6 +482,11 @@ export function buildMorningReport(input: ReportInput): MorningReport {
     })
   }
 
+  // Money first (2026-12-21): the first sale, your decisions, your ten minutes and the funnel lead; what the
+  // agents did and the per-role engineering updates follow in their old order.
+  const LEAD: RoleId[] = ['sale', 'decide', 'today', 'growth']
+  sections.sort((a, b) => (LEAD.indexOf(a.id) + 1 || LEAD.length + 1) - (LEAD.indexOf(b.id) + 1 || LEAD.length + 1))
+
   for (const s of sections) {
     const h = input.headlines?.[s.id]
     if (h) s.lines.unshift(`“${h}”`)
@@ -453,7 +494,8 @@ export function buildMorningReport(input: ReportInput): MorningReport {
 
   const day = now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
   const toReview = input.openPrsAll ? input.openPrsAll.length : openPrs.length
-  const subject = `${health?.alarm || pre.alarm ? '⚠ ' : ''}RepoHQ factory · ${day} · ${plural(toReview, 'PR')} to review · ${plural(kpis.lastNightPrs, 'new PR')} last night`
+  const decisions = aged?.decide.length ? ` · ${plural(aged.decide.length, 'decision')}` : ''
+  const subject = `${health?.alarm || pre.alarm ? '⚠ ' : ''}RepoHQ factory · ${day}${decisions} · ${plural(toReview, 'PR')} to review · ${plural(kpis.lastNightPrs, 'new PR')} last night`
   return { subject, sections, text: renderText(subject, sections), html: renderHtml(subject, sections) }
 }
 

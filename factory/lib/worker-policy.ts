@@ -18,6 +18,28 @@ export interface HostState {
   lockHolder: string | null
   /** null = not checked (sandbox off). */
   dockerUp: boolean | null
+  /** What ai-stack's media-gen is doing with the Mac's memory ("a video is rendering"), or null/absent. */
+  mediaBusy?: string | null
+}
+
+/** A media-gen marker older than this was left behind by a dead worker (a render stops at 90 min, a wait at 2 h). */
+export const MEDIA_MARKER_MAX_MS = 3 * 3_600_000
+
+/**
+ * ai-stack's media-gen markers in ~/.local/state → what it's doing, or null. One heavy job at a time on the
+ * 16 GB Mac (2026-12-21): a diffusion model needs 6 to 9 GB and a sandbox up to 4, so image jobs failed on memory
+ * while cycles ran. `media-gen.rendering` is there during a render, `media-gen.waiting` while a job waits for
+ * memory; each holds JSON with the job's kind. Pure: the caller reads the files.
+ */
+export function mediaBusyOf(markers: Array<{ state: 'rendering' | 'waiting'; mtimeMs: number; text: string }>, now: number): string | null {
+  for (const state of ['rendering', 'waiting'] as const) {
+    const m = markers.find(x => x.state === state && now - x.mtimeMs <= MEDIA_MARKER_MAX_MS)
+    if (!m) continue
+    let kind = ''
+    try { kind = String((JSON.parse(m.text) as { kind?: unknown }).kind ?? '') } catch { /* the marker alone is enough */ }
+    return `${kind === 'video' ? 'a video' : kind === 'image' ? 'an image' : 'an image or video'} is ${state === 'waiting' ? 'waiting for memory' : 'rendering'} on the Mac`
+  }
+  return null
 }
 
 export type GateDecision =
@@ -36,6 +58,8 @@ const MIN = 60_000
  *                          left ~26 cycles to run back to back on resume.
  *   lock held            → a scheduled cycle is skipped (another run has the repos); anything else
  *                          waits 5 min (concurrency 1 across worker and CLI).
+ *   media job            → a cycle is skipped and a request waits 15 min while an image or video renders or
+ *                          waits for memory (one heavy job at a time).
  *   on battery           → a scheduled cycle is skipped (Night Shift v2: the Mac Deep-Idle-sleeps
  *                          mid-cycle on battery); a request waits 15 min; report/scout run.
  *   Docker down          → a cycle is skipped, a request waits 15 min (repo code never runs on the host).
@@ -53,10 +77,12 @@ export function gateFor(job: FactoryJobName, s: HostState, scheduled = false): G
   if (job === 'cycle') {
     if (onBattery) return { action: 'skip', reason: 'on battery power (plug in for the night shift)' }
     if (s.dockerUp === false) return { action: 'skip', reason: 'Docker is not running (repo code never runs on the host)' }
+    if (s.mediaBusy) return { action: 'skip', reason: `${s.mediaBusy} (one heavy job at a time)` }
   }
   if (job === 'request') {
     if (onBattery) return { action: 'wait', reason: 'waiting for AC power', delayMs: 15 * MIN }
     if (s.dockerUp === false) return { action: 'wait', reason: 'waiting for Docker (repo code never runs on the host)', delayMs: 15 * MIN }
+    if (s.mediaBusy) return { action: 'wait', reason: `waiting: ${s.mediaBusy} (one heavy job at a time)`, delayMs: 15 * MIN }
   }
   return { action: 'run' }
 }

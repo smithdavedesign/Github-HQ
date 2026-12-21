@@ -96,7 +96,7 @@ Older events without `data` still show: the page reads the model and engine from
 | GitHub Actions cron workflows (Github-HQ) | disabled (the 60-day inactivity trap) |
 | LiteLLM log | Anthropic out of credit, a provider rejecting its key, rate limits |
 | RepoHQ `automation_runs` (hourly) | a factory job or cron route failed |
-| Vercel production deploys (every project) | the latest finished production deploy is `ERROR` or `CANCELED` |
+| Vercel production deploys (every project still deployed there) | the latest finished production deploy is `ERROR` or `CANCELED`. A project that left Vercel goes in `RETIRED_VERCEL_PROJECTS` (`factory/system/events.ts`; `repohq-deploy` since 2026-12-21): the collector stops reporting it and "failing now" drops what it already reported |
 | Live product: botchelor (`/api/health`) | not reachable or HTTP 5xx: every 5 min without the secret (no database query); hourly with the cron secret, 503 when it can't reach its database |
 | botchelor health detail (its cron secret from the keychain) | an episode report is waiting for review at `/admin`, a reported companion reply is waiting at `/admin/reports`, a date is stuck generating for 15+ minutes, the paid-model daily cap is reached (dates fall back to the free model until 00:00 UTC), or the app recorded server errors in the last hour (API and page errors, route pattern and cleaned message) |
 | RepoHQ health detail (`vault/repohq/CRON_SECRET` from the keychain, hourly) | the app recorded server errors in the last hour (pages, server components, actions: `src/instrumentation.ts` → `server_errors`). Its pages sit behind sign-in, so this is what catches a crashed dashboard (2026-10-19) |

@@ -35,6 +35,7 @@
     "factory:smoke": "tsx factory/bin/smoke.ts",
     "context": "tsx factory/bin/context.ts",
     "factory:rate": "tsx factory/bin/rate.ts",
+    "factory:blocker": "tsx factory/bin/blocker.ts",
     "events": "tsx factory/bin/events.ts"
   },
   "dependencies": {

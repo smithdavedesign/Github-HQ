@@ -119,6 +119,28 @@ export function todayLines(ideas: IdeaState[], g: GrowthInput, openPrs: OpenPr[]
 }
 
 /**
+ * The report's first section (2026-12-21): what stands between the first focus product and its first sale, so
+ * the email opens with the one thing the whole system exists for, not with its housekeeping. Its road to revenue
+ * and whose step is next, this week's funnel down to Buy clicks, and up to three blockers that name the product
+ * (`inTheWay`, from factory/lib/blockers.ts). A product already earning shows that instead. Empty without a focus.
+ */
+export function firstSaleLines(ideas: IdeaState[], g: GrowthInput, inTheWay: { label: string; detail: string; days: number }[] = []): string[] {
+  const i = g.focus.map(s => ideas.find(x => x.slug === s)).find((x): x is IdeaState => !!x)
+  if (!i) return []
+  const name = short(i.title)
+  const lines: string[] = []
+  if ((i.revenue?.mrr ?? 0) > 0) lines.push(`${name} is earning: $${i.revenue!.mrr} a month.`)
+  else if (i.launch?.total) {
+    const next = i.launch.next
+    lines.push(`${name}: ${i.launch.done} of ${i.launch.total} steps to its first sale done. ${next ? `Next: ${next.label} (${next.owner === 'david' ? `yours: ${IDEAS_PAGE_URL}/${i.slug}` : 'the agents'}).` : 'Every step is done: it only needs a buyer.'}`)
+  } else lines.push(`${name}: no road to revenue on record yet (the pipeline writes one after M1 merges).`)
+  const f = i.funnel
+  lines.push(f ? `This week: ${funnelSummary(f)}.` : 'No funnel yet: nothing has counted a visitor.')
+  for (const b of inTheWay.slice(0, 3)) lines.push(`In the way (${b.days}d): ${b.label}: ${b.detail.slice(0, 160)}`)
+  return lines
+}
+
+/**
  * The Growth section: the focus and the traction bar (and the new-build hold it lifts), then per focus
  * product its funnel this week, where visitors came from, launch-kit channels posted and its road to revenue.
  */
