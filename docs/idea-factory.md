@@ -322,7 +322,7 @@ Added 2026-11-09, when David asked to "create an automation to run the social me
 
 - **Code:** `bin/idea-market.js` runs it. `lib/market.js` holds the pure rules and has tests in `test/market.test.js`. `lib/market-io.js` handles everything outside the repo.
 - **Inputs, per product:** `ideas/<slug>/marketing.json` is the calendar: channels, cooldowns, windows and daily caps. `MARKETING-FACTS.md` holds the facts and voice that drafts are written from. `marketing-queue.json` holds the drafts and their state.
-- **launchd jobs:** `com.user.idea-market` runs a tick every 30 minutes. `com.user.idea-market-inbox` drains David's replies; its plist lives in ai-stack `launchd/`.
+- **launchd jobs:** `com.user.idea-market` runs a tick at login and every 30 minutes. `com.user.idea-market-inbox` drains David's replies; its plist lives in ai-stack `launchd/`.
 - **What a tick does:**
   - posts approved drafts, inside each community's window;
   - drafts what's due, from 08:00 PT: Claude on the subscription with read-only tools and no free-pool fallback, and every draft checked for its tagged link, length and banned words;
@@ -333,6 +333,10 @@ Added 2026-11-09, when David asked to "create an automation to run the social me
   - watches pending directory listings.
 - **Approval:** David replies `mk post|edit|skip|done <n>`, `mk list` or `mk pause`. The OpenClaw plugin `mk-bridge` (ai-stack `openclaw/mk-bridge`) catches those replies. **Nothing posts without `mk post` on the exact text David saw;** a hash of that text is checked before posting.
 - **Logging:** each post is appended to `launch-log.json` and recorded in the system log under component `market`.
+  - When X's composer reads back differently from the draft, the log keeps what it held (event `composer`).
+- **Retries:** an X or Threads page that times out while opening is tried again, up to four more times within 8 hours of approval. Nothing has been typed by then, so it can't post twice. A missing sign-in or a composer error is not retried.
+- **Videos sent to David:** each one is copied to `~/.openclaw/media/marketing` first, because OpenClaw only sends files from its own folders. Copies older than two days are removed at the next send.
+- **Commits:** the loop never commits. The pipeline's tick commits the marketing records whenever they change, even when no idea's state did.
 - **Reddit:**
   - It goes through David's signed-in headed browser, using gstack browse with the state file `~/.gstack/marketing/browse.json`, and 15 fetches a run at most.
   - This Mac gets 403 from Reddit's hot and search JSON, so pinned threads are read from the subreddit's HTML.
